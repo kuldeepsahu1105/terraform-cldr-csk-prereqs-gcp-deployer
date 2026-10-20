@@ -1,5 +1,5 @@
 locals {
-  default_bucket_name_candidate = "${var.project_id}-${var.name_prefix}-artifacts"
+  default_bucket_name_candidate = "${var.project_id}-${var.prefix}-artifacts"
   default_bucket_name = (
     length(local.default_bucket_name_candidate) <= 63
     ? local.default_bucket_name_candidate

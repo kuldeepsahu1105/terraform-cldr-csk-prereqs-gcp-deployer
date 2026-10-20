@@ -2,7 +2,7 @@
 
 ## Naming and deployment identity
 
-`name_prefix` is required to be 3-24 lowercase characters using letters, digits, and hyphens, beginning with a letter and ending with a letter or digit. It is the single naming and label boundary for the deployment. The project ID is never rewritten. Explicit service-account ID, bucket name, credential filename, and existing-resource references remain authoritative.
+`prefix` is required to be 3-24 lowercase characters using letters, digits, and hyphens, beginning with a letter and ending with a letter or digit. It is the single naming and label boundary for the deployment. The project ID is never rewritten. Explicit service-account ID, bucket name, credential filename, and existing-resource references remain authoritative.
 
 Default patterns match the README naming table. Subnet and DNS logical keys must also satisfy lowercase GCP component syntax. When a composed name exceeds its provider limit, Terraform preserves a readable prefix and appends an eight-character SHA-256 fragment; this makes normalization stable across plans rather than relying on random suffixes. Every label-capable created resource receives `deployment=<prefix>` and `component=prerequisites`; these identity labels cannot be overridden by per-zone labels.
 
@@ -41,7 +41,7 @@ Do not send credential material through email, chat, ticket attachments, Terrafo
 
 ### Local credential bundle
 
-`write_local_credential_bundle=false` by default and cannot be enabled unless Terraform is also explicitly creating the service account and its key. When enabled, `local_sensitive_file` writes `${artifacts_directory}/<name_prefix>-gcp-credentials.json` with mode `0600`. An optional `credential_bundle_filename` may change only the basename, preventing directory traversal.
+`write_local_credential_bundle=false` by default and cannot be enabled unless Terraform is also explicitly creating the service account and its key. When enabled, `local_sensitive_file` writes `${artifacts_directory}/<prefix>-gcp-credentials.json` with mode `0600`. An optional `credential_bundle_filename` may change only the basename, preventing directory traversal.
 
 The bundle uses a provider-neutral schema:
 

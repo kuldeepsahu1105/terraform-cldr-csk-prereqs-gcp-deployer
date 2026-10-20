@@ -1,6 +1,6 @@
 variable "project_id" { type = string }
 variable "region" { type = string }
-variable "name_prefix" { type = string }
+variable "prefix" { type = string }
 variable "labels" { type = map(string) }
 variable "create_vpc" { type = bool }
 variable "existing_network" { type = string }

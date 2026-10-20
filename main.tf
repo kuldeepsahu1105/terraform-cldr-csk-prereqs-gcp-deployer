@@ -25,7 +25,7 @@ module "network" {
 
   project_id               = var.project_id
   region                   = var.region
-  name_prefix              = var.name_prefix
+  prefix                   = var.prefix
   labels                   = local.common_labels
   create_vpc               = var.create_vpc
   existing_network         = var.existing_network
@@ -54,7 +54,7 @@ module "identity" {
   source = "./modules/identity"
 
   project_id                     = var.project_id
-  name_prefix                    = var.name_prefix
+  prefix                         = var.prefix
   create_service_account         = var.create_service_account
   service_account_id             = local.effective_service_account_id
   existing_service_account_email = var.existing_service_account_email
@@ -71,7 +71,7 @@ module "storage" {
 
   project_id      = var.project_id
   region          = var.region
-  name_prefix     = var.name_prefix
+  prefix          = var.prefix
   labels          = local.common_labels
   bucket_name     = var.storage_bucket_name
   force_destroy   = var.storage_force_destroy
@@ -86,7 +86,7 @@ module "dns" {
   for_each = var.dns_zones
 
   project_id         = var.project_id
-  name               = "${var.name_prefix}-${each.key}"
+  name               = "${var.prefix}-${each.key}"
   dns_name           = each.value.dns_name
   visibility         = each.value.visibility
   description        = each.value.description

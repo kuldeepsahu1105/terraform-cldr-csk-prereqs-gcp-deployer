@@ -47,13 +47,13 @@ variable "region" {
   }
 }
 
-variable "name_prefix" {
+variable "prefix" {
   description = "Validated deployment identity used to derive every default resource name, label, and artifact filename."
   type        = string
   default     = "cldr-csk"
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,22}[a-z0-9]$", var.name_prefix))
-    error_message = "name_prefix must be 3-24 lowercase letters, digits, or hyphens."
+    condition     = can(regex("^[a-z][a-z0-9-]{1,22}[a-z0-9]$", var.prefix))
+    error_message = "prefix must be 3-24 lowercase letters, digits, or hyphens."
   }
 }
 
@@ -262,7 +262,7 @@ variable "create_service_account" {
 }
 
 variable "service_account_id" {
-  description = "Optional explicit account ID override. Defaults to a deterministic name derived from name_prefix."
+  description = "Optional explicit account ID override. Defaults to a deterministic name derived from prefix."
   type        = string
   default     = null
   validation {
@@ -382,7 +382,7 @@ variable "write_local_credential_bundle" {
 }
 
 variable "credential_bundle_filename" {
-  description = "Optional deterministic filename for the sensitive local credential bundle. Defaults to <name_prefix>-gcp-credentials.json."
+  description = "Optional deterministic filename for the sensitive local credential bundle. Defaults to <prefix>-gcp-credentials.json."
   type        = string
   default     = null
   validation {

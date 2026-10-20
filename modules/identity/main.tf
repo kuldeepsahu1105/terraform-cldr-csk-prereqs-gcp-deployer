@@ -3,8 +3,8 @@ resource "google_service_account" "this" {
 
   project      = var.project_id
   account_id   = var.service_account_id
-  display_name = "${var.name_prefix} CSK/CCF deployer"
-  description  = "${var.name_prefix} least-privilege identity prepared for downstream Cloudera onboarding."
+  display_name = "${var.prefix} CSK/CCF deployer"
+  description  = "${var.prefix} least-privilege identity prepared for downstream Cloudera onboarding."
 }
 
 data "google_service_account" "existing" {

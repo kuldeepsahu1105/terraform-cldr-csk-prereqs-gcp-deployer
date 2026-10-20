@@ -3,7 +3,7 @@ locals {
     schema_version = 1
     cloud_provider = "gcp"
     generated_by   = "terraform-cldr-csk-prereqs-gcp-deployer"
-    deployment     = var.name_prefix
+    deployment     = var.prefix
     project = {
       id     = var.project_id
       region = var.region
@@ -46,7 +46,7 @@ locals {
 
   prerequisites_json = jsonencode(local.prerequisites)
 
-  credential_bundle_filename = coalesce(var.credential_bundle_filename, "${var.name_prefix}-gcp-credentials.json")
+  credential_bundle_filename = coalesce(var.credential_bundle_filename, "${var.prefix}-gcp-credentials.json")
   credential_role_assignments = [
     for role in sort(tolist(var.service_account_project_roles)) : {
       name  = role
@@ -94,7 +94,7 @@ locals {
   cost_assumptions_report = <<-EOT
   # GCP prerequisite cost and architecture assumptions
 
-  Deployment prefix: `${var.name_prefix}`.
+  Deployment prefix: `${var.prefix}`.
 
   This report is intentionally qualitative because GCP prices vary by region, usage, negotiated discounts, and time. Validate the design with the [Google Cloud Pricing Calculator](https://cloud.google.com/products/calculator) before production rollout.
 
@@ -121,7 +121,7 @@ locals {
 resource "local_file" "prerequisites" {
   count = var.write_artifacts ? 1 : 0
 
-  filename        = "${path.root}/${var.artifacts_directory}/${var.name_prefix}-csk-prerequisites.json"
+  filename        = "${path.root}/${var.artifacts_directory}/${var.prefix}-csk-prerequisites.json"
   content         = local.prerequisites_json
   file_permission = "0600"
 }
@@ -129,7 +129,7 @@ resource "local_file" "prerequisites" {
 resource "local_file" "cost_assumptions" {
   count = var.write_artifacts ? 1 : 0
 
-  filename        = "${path.root}/${var.artifacts_directory}/${var.name_prefix}-cost-assumptions.md"
+  filename        = "${path.root}/${var.artifacts_directory}/${var.prefix}-cost-assumptions.md"
   content         = local.cost_assumptions_report
   file_permission = "0600"
 }

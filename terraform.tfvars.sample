@@ -2,7 +2,7 @@ project_id = "my-cloudera-platform"
 region     = "us-central1"
 # Single deployment identity. All default resource names, labels, and generated
 # artifact filenames derive from this validated prefix.
-name_prefix = "cldr-csk"
+prefix = "cldr-csk"
 
 # Safe default: reuse an existing project. To create one, set create_project=true,
 # provide billing_account, and exactly one of organization_id or folder_id.
@@ -24,7 +24,7 @@ enable_admin_ingress = false
 enable_bastion      = false
 
 create_service_account = true
-# Optional override; otherwise derives from name_prefix with deterministic
+# Optional override; otherwise derives from prefix with deterministic
 # hash truncation only if the GCP 30-character account ID limit requires it.
 # service_account_id = "custom-csk-deployer"
 service_account_project_roles = [

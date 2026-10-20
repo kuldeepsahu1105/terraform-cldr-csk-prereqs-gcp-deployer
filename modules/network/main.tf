@@ -2,7 +2,7 @@ resource "google_compute_network" "this" {
   count = var.create_vpc ? 1 : 0
 
   project                 = local.network_project_id
-  name                    = "${var.name_prefix}-vpc"
+  name                    = "${var.prefix}-vpc"
   auto_create_subnetworks = false
   routing_mode            = var.routing_mode
 }
@@ -21,13 +21,13 @@ locals {
   network_self_link           = var.create_vpc ? google_compute_network.this[0].self_link : data.google_compute_network.existing[0].self_link
   created_subnets             = { for key, subnet in var.subnets : key => subnet if subnet.create }
   reused_subnets              = { for key, subnet in var.subnets : key => subnet if !subnet.create }
-  subnet_name_candidates      = { for key in keys(local.created_subnets) : key => "${var.name_prefix}-${key}" }
+  subnet_name_candidates      = { for key in keys(local.created_subnets) : key => "${var.prefix}-${key}" }
   subnet_names = {
     for key, name in local.subnet_name_candidates : key => (
       length(name) <= 63 ? name : "${trim(substr(name, 0, 54), "-")}-${substr(sha256(name), 0, 8)}"
     )
   }
-  bastion_service_account_id_candidate = "${var.name_prefix}-bastion"
+  bastion_service_account_id_candidate = "${var.prefix}-bastion"
   bastion_service_account_id = (
     length(local.bastion_service_account_id_candidate) <= 30
     ? local.bastion_service_account_id_candidate
@@ -91,7 +91,7 @@ resource "google_compute_router" "this" {
   for_each = local.nat_regions
 
   project = local.network_project_id
-  name    = "${var.name_prefix}-${each.key}-router"
+  name    = "${var.prefix}-${each.key}-router"
   region  = each.key
   network = local.network_self_link
 }
@@ -100,7 +100,7 @@ resource "google_compute_router_nat" "this" {
   for_each = local.nat_regions
 
   project                            = local.network_project_id
-  name                               = "${var.name_prefix}-${each.key}-nat"
+  name                               = "${var.prefix}-${each.key}-nat"
   region                             = each.key
   router                             = google_compute_router.this[each.key].name
   nat_ip_allocate_option             = "AUTO_ONLY"
@@ -128,7 +128,7 @@ resource "google_compute_firewall" "internal" {
   count = var.enable_internal_ingress && length(local.internal_cidrs) > 0 ? 1 : 0
 
   project       = local.network_project_id
-  name          = "${var.name_prefix}-allow-internal"
+  name          = "${var.prefix}-allow-internal"
   network       = local.network_self_link
   direction     = "INGRESS"
   source_ranges = local.internal_cidrs
@@ -148,11 +148,11 @@ resource "google_compute_firewall" "admin" {
   count = var.enable_admin_ingress ? 1 : 0
 
   project       = local.network_project_id
-  name          = "${var.name_prefix}-allow-admin"
+  name          = "${var.prefix}-allow-admin"
   network       = local.network_self_link
   direction     = "INGRESS"
   source_ranges = var.admin_source_cidrs
-  target_tags   = ["${var.name_prefix}-admin"]
+  target_tags   = ["${var.prefix}-admin"]
 
   allow {
     protocol = "tcp"
@@ -164,11 +164,11 @@ resource "google_compute_firewall" "iap_ssh" {
   count = var.enable_iap_ssh ? 1 : 0
 
   project       = local.network_project_id
-  name          = "${var.name_prefix}-allow-iap-ssh"
+  name          = "${var.prefix}-allow-iap-ssh"
   network       = local.network_self_link
   direction     = "INGRESS"
   source_ranges = ["35.235.240.0/20"]
-  target_tags   = ["${var.name_prefix}-admin"]
+  target_tags   = ["${var.prefix}-admin"]
 
   allow {
     protocol = "tcp"
@@ -181,17 +181,17 @@ resource "google_service_account" "bastion" {
 
   project      = var.project_id
   account_id   = local.bastion_service_account_id
-  display_name = "${var.name_prefix} CSK prerequisite bastion"
+  display_name = "${var.prefix} CSK prerequisite bastion"
 }
 
 resource "google_compute_instance" "bastion" {
   count = var.enable_bastion ? 1 : 0
 
   project      = var.project_id
-  name         = "${var.name_prefix}-bastion"
+  name         = "${var.prefix}-bastion"
   zone         = var.bastion_zone
   machine_type = var.bastion_machine_type
-  tags         = ["${var.name_prefix}-admin"]
+  tags         = ["${var.prefix}-admin"]
   labels       = var.labels
 
   boot_disk {

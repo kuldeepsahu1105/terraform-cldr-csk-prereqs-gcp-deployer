@@ -6,7 +6,7 @@ The safe default reuses an existing GCP project, creates a custom-mode VPC with 
 
 ## Prefix-driven naming
 
-`name_prefix` is the validated deployment identity. Explicit project IDs, existing-resource references, `service_account_id`, `storage_bucket_name`, and `credential_bundle_filename` overrides are preserved; otherwise every created resource and artifact derives from the prefix.
+`prefix` is the validated deployment identity. Explicit project IDs, existing-resource references, `service_account_id`, `storage_bucket_name`, and `credential_bundle_filename` overrides are preserved; otherwise every created resource and artifact derives from the prefix.
 
 | Surface | Default pattern |
 |---|---|
@@ -87,7 +87,7 @@ create_service_account_key      = true
 write_local_credential_bundle   = true
 ```
 
-Terraform writes `generated/<name_prefix>-gcp-credentials.json` with mode `0600`. The sensitive provider-neutral bundle contains project and hierarchy context, service-account IDs, assigned roles/scopes, private-key JSON, and non-secret hosted CCF handoff metadata. It never contains robot access keys, robot secret keys, or tokens. The path output is itself marked sensitive; key content is not exposed as a Terraform output.
+Terraform writes `generated/<prefix>-gcp-credentials.json` with mode `0600`. The sensitive provider-neutral bundle contains project and hierarchy context, service-account IDs, assigned roles/scopes, private-key JSON, and non-secret hosted CCF handoff metadata. It never contains robot access keys, robot secret keys, or tokens. The path output is itself marked sensitive; key content is not exposed as a Terraform output.
 
 The bundle is gitignored, but it remains present in Terraform state and on the execution host. Transfer it only through an approved secret channel, import it immediately into the destination secret store, rotate/revoke the key after handoff or on suspected disclosure, and securely delete the local file and any CI workspace copies. Do not enable this option on persistent or multi-tenant runners.
 

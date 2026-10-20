@@ -1,10 +1,10 @@
 locals {
   common_labels = merge(var.labels, {
     component  = "prerequisites"
-    deployment = var.name_prefix
+    deployment = var.prefix
   })
 
-  default_service_account_id_raw = "${var.name_prefix}-deployer"
+  default_service_account_id_raw = "${var.prefix}-deployer"
   default_service_account_id = (
     length(local.default_service_account_id_raw) <= 30
     ? local.default_service_account_id_raw
