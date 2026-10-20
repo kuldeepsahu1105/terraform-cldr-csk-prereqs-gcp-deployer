@@ -129,7 +129,7 @@ output "cost_report_file" {
 }
 
 output "credential_bundle_file" {
-  description = "Path to the opt-in mode-0600 local credential bundle. Treat the path and file as sensitive."
+  description = "Path to the default-on mode-0600 local credential bundle. Treat the path and file as sensitive; disable key and bundle creation for WIF."
   value       = try(local_sensitive_file.credential_bundle[0].filename, null)
   sensitive   = true
 }

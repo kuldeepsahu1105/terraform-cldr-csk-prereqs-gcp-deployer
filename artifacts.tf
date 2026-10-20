@@ -141,10 +141,5 @@ resource "local_sensitive_file" "credential_bundle" {
   content         = local.credential_bundle_json
   file_permission = "0600"
 
-  lifecycle {
-    precondition {
-      condition     = var.create_service_account && var.create_service_account_key
-      error_message = "write_local_credential_bundle requires explicit create_service_account=true and create_service_account_key=true."
-    }
-  }
+  depends_on = [terraform_data.identity_configuration]
 }

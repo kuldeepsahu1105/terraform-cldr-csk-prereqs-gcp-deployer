@@ -62,7 +62,10 @@ module "identity" {
   create_service_account_key     = var.create_service_account_key
   workload_identity_principals   = var.workload_identity_principals
 
-  depends_on = [google_project_service.required]
+  depends_on = [
+    google_project_service.required,
+    terraform_data.identity_configuration,
+  ]
 }
 
 module "storage" {
@@ -144,14 +147,26 @@ check "network_mode" {
   }
 }
 
-check "identity_mode" {
-  assert {
-    condition     = var.create_service_account != (var.existing_service_account_email != null)
-    error_message = "Set existing_service_account_email only when create_service_account is false."
+resource "terraform_data" "identity_configuration" {
+  input = {
+    create_service_account      = var.create_service_account
+    create_service_account_key  = var.create_service_account_key
+    write_local_credential_file = var.write_local_credential_bundle
   }
-  assert {
-    condition     = !var.create_service_account_key || var.create_service_account
-    error_message = "create_service_account_key requires create_service_account."
+
+  lifecycle {
+    precondition {
+      condition     = var.create_service_account != (var.existing_service_account_email != null)
+      error_message = "Set existing_service_account_email only when create_service_account is false."
+    }
+    precondition {
+      condition     = !var.create_service_account_key || var.create_service_account
+      error_message = "create_service_account_key requires create_service_account."
+    }
+    precondition {
+      condition     = !var.write_local_credential_bundle || (var.create_service_account && var.create_service_account_key)
+      error_message = "write_local_credential_bundle requires create_service_account=true and create_service_account_key=true."
+    }
   }
 }
 

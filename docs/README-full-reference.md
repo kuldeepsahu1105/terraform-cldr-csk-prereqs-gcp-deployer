@@ -22,7 +22,7 @@ The bastion defaults off. When enabled, it has no external IP, uses Shielded VM 
 
 ## Identity and CCF credential preparation
 
-The root module creates or reuses one downstream service account. `service_account_project_roles` is explicit and should be reduced or expanded only against Cloudera's authenticated role matrix. Workload identity members receive `roles/iam.workloadIdentityUser` on this identity.
+The root module creates one downstream service account by default or can reuse one. `service_account_project_roles` defaults empty because no authoritative public CCF GCP role matrix is available. Generated credentials therefore have no project resource permissions until roles are explicitly configured against Cloudera's authenticated role matrix. Workload identity members receive `roles/iam.workloadIdentityUser` on this identity.
 
 Credential data needed by a verified CCF onboarding flow:
 
@@ -37,11 +37,11 @@ Credential data needed by a verified CCF onboarding flow:
 
 Do not send credential material through email, chat, ticket attachments, Terraform outputs, generated artifacts, command-line arguments, or source control. Collect it through an approved secret channel. Rotate keys according to policy and after any suspected disclosure; update CCF first, verify, then revoke the old key.
 
-`create_service_account_key=true` is intentionally opt-in. The private key remains in Terraform state even though its output is sensitive. Secure the state backend accordingly.
+`create_service_account=true`, `create_service_account_key=true`, and `write_local_credential_bundle=true` are the operational defaults. The private key remains in Terraform state even though no raw-key output exists. Secure the state backend accordingly.
 
 ### Local credential bundle
 
-`write_local_credential_bundle=false` by default and cannot be enabled unless Terraform is also explicitly creating the service account and its key. When enabled, `local_sensitive_file` writes `${artifacts_directory}/<prefix>-gcp-credentials.json` with mode `0600`. An optional `credential_bundle_filename` may change only the basename, preventing directory traversal.
+`write_local_credential_bundle=true` by default and requires Terraform to create both the service account and key. Hard lifecycle preconditions reject inconsistent combinations. When enabled, `local_sensitive_file` writes `${artifacts_directory}/<prefix>-gcp-credentials.json` with mode `0600`. An optional `credential_bundle_filename` may change only the basename, preventing directory traversal.
 
 The bundle uses a provider-neutral schema:
 
@@ -53,6 +53,8 @@ The bundle uses a provider-neutral schema:
 - `handling`: sensitivity, rotation requirement, and WIF recommendation.
 
 Robot credentials and tokens are never included. The bundle path is a sensitive Terraform output; bundle content is not output. The file and key still exist in state and on disk. Copy through an approved secret channel, verify destination import, rotate/revoke the key, then securely delete local and CI copies. Prefer ephemeral runners if this legacy path is unavoidable.
+
+For the **recommended production security posture**, set both `create_service_account_key=false` and `write_local_credential_bundle=false`, configure `workload_identity_principals`, and use WIF/service-account impersonation without persistent keys.
 
 ## Hosted/managed CCF registration
 

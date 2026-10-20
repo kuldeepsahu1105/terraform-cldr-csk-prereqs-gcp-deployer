@@ -27,16 +27,19 @@ create_service_account = true
 # Optional override; otherwise derives from prefix with deterministic
 # hash truncation only if the GCP 30-character account ID limit requires it.
 # service_account_id = "custom-csk-deployer"
-service_account_project_roles = [
-  "roles/compute.networkViewer",
-  "roles/compute.viewer",
-]
-create_service_account_key = false
+# No authoritative public CCF GCP role matrix is available. Add only roles from
+# your authenticated Cloudera contract; this identity has no resource permissions
+# until configured (except optional bucket-scoped access when storage is enabled).
+service_account_project_roles = []
 
-# High-risk legacy handoff. Keep both false for Workload Identity Federation.
-# Enabling writes generated private-key JSON to generated/<prefix>-gcp-credentials.json
-# with mode 0600. The file is gitignored but still requires secure deletion/rotation.
-write_local_credential_bundle = false
+# Operational parity defaults: generate a JSON key and write it to a local
+# mode-0600 bundle. The file is gitignored but remains in Terraform state and
+# requires immediate secure transfer, rotation/revocation, and deletion.
+create_service_account_key      = true
+write_local_credential_bundle   = true
+
+# Recommended production security posture: set both flags false and configure
+# workload_identity_principals for keyless WIF/service-account impersonation.
 
 enable_storage = false
 

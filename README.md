@@ -2,7 +2,7 @@
 
 Production-oriented Terraform for preparing Google Cloud resources used by the normal **CSK → self-managed CCF → AWC** path and, when an authenticated contract is available, hosted CCF direct AWC onboarding.
 
-The safe default reuses an existing GCP project, creates a custom-mode VPC with private regional subnets, enables Private Google Access and flow logs, provides Cloud NAT egress, creates a least-privilege downstream service account, and exposes no direct administrative ingress. Every optional surface is feature-switched.
+The operational default reuses an existing GCP project, creates a custom-mode VPC with private regional subnets, enables Private Google Access and flow logs, provides Cloud NAT egress, creates the downstream service account and JSON key, writes a mode-`0600` local credential bundle, and exposes no direct administrative ingress. Every optional surface is feature-switched.
 
 ## Prefix-driven naming
 
@@ -50,7 +50,7 @@ For production CI, use Workload Identity Federation and service-account imperson
 - Optional regional GCS storage and Cloud DNS public/private zones.
 - Created or reused service account with explicitly configured project roles and optional workload-identity principals.
 - Non-secret `generated/<prefix>-csk-prerequisites.json` and `generated/<prefix>-cost-assumptions.md`.
-- Optional mode-0600 local credential bundle for legacy key-based handoff; default off and gitignored.
+- Mode-0600 local credential bundle for operational handoff; default on and gitignored, with an explicit recommended WIF/no-key opt-out.
 - Hosted CCF credential registration is **off by default** and never assumes an undocumented API.
 
 See [the full reference](docs/README-full-reference.md) for security, credential, migration, and feature details.
@@ -74,22 +74,24 @@ The executing identity needs permission to read the reused network and subnets, 
 
 ## CCF cloud credential prerequisites
 
-Choose a unique `ccf_cloud_credential_name`, the GCP `project_id`, and the service-account email output by this deployment. Prefer workload identity. If Cloudera's verified integration requires a JSON key, opt in to key creation or supply externally controlled key material, store it only in an approved secret manager, rotate it promptly, and remember that Terraform-managed secret inputs are present in state. Secret values are marked sensitive and are never emitted in normal outputs, generated JSON, or reports.
+Choose a unique `ccf_cloud_credential_name`, the GCP `project_id`, and the service-account email output by this deployment. Operational defaults generate a JSON key and local bundle. Transfer it immediately through an approved secret channel, then rotate/revoke and securely delete it. Terraform-managed key material remains in state. Secret values are marked sensitive and are never emitted in normal outputs, non-secret generated JSON, or reports.
 
-The default roles are intentionally narrow read/storage roles and may not cover a future verified CCF provisioning contract. Add only documented permissions and scope custom roles to the target project.
+Default project roles are empty because no authoritative public CCF GCP role matrix is available. Generated credentials have no project resource permissions until `service_account_project_roles` is explicitly configured from authenticated Cloudera product/partner documentation. Optional storage grants only bucket-scoped object access.
 
-### Local credential bundle (legacy, opt-in)
+### Local credential bundle (operational default)
 
-Workload Identity Federation is the preferred credential strategy. If a verified downstream workflow still requires a service-account key, both controls must be explicitly enabled:
+Operational parity enables both controls by default:
 
 ```hcl
 create_service_account_key      = true
 write_local_credential_bundle   = true
 ```
 
-Terraform writes `generated/<prefix>-gcp-credentials.json` with mode `0600`. The sensitive provider-neutral bundle contains project and hierarchy context, service-account IDs, assigned roles/scopes, private-key JSON, and non-secret hosted CCF handoff metadata. It never contains robot access keys, robot secret keys, or tokens. The path output is itself marked sensitive; key content is not exposed as a Terraform output.
+Terraform writes `generated/<prefix>-gcp-credentials.json` with mode `0600`. The sensitive provider-neutral bundle contains project and hierarchy context, service-account IDs, explicitly assigned roles/scopes, private-key JSON, and non-secret hosted CCF handoff metadata. It never contains robot access keys, robot secret keys, or tokens. The path output is itself marked sensitive; key content is not exposed as a Terraform output.
 
 The bundle is gitignored, but it remains present in Terraform state and on the execution host. Transfer it only through an approved secret channel, import it immediately into the destination secret store, rotate/revoke the key after handoff or on suspected disclosure, and securely delete the local file and any CI workspace copies. Do not enable this option on persistent or multi-tenant runners.
+
+**Recommended production security posture:** set `create_service_account_key=false` and `write_local_credential_bundle=false`, then configure `workload_identity_principals` for keyless WIF and service-account impersonation.
 
 ## Hosted CCF contract boundary
 

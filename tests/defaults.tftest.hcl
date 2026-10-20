@@ -40,8 +40,18 @@ run "safe_defaults" {
   }
 
   assert {
-    condition     = output.credential_bundle_status == "disabled"
-    error_message = "The sensitive local credential bundle must be disabled by default."
+    condition     = output.credential_bundle_status == "written-sensitive-local-file"
+    error_message = "Operational defaults must write the local credential bundle."
+  }
+
+  assert {
+    condition     = endswith(nonsensitive(output.credential_bundle_file), "generated/cldr-csk-gcp-credentials.json")
+    error_message = "Default apply must target the deterministic generated credential bundle path."
+  }
+
+  assert {
+    condition     = length(output.identity.role_assignments) == 0
+    error_message = "Default credentials must have no invented project role assignments."
   }
 
   assert {
@@ -114,6 +124,8 @@ run "existing_identity_name" {
     project_id                     = "preserved-project-id"
     prefix                         = "team-csk"
     create_service_account         = false
+    create_service_account_key     = false
+    write_local_credential_bundle  = false
     existing_service_account_email = "existing-csk@preserved-project-id.iam.gserviceaccount.com"
     service_account_project_roles  = []
     write_artifacts                = false
@@ -164,13 +176,35 @@ run "reject_bundle_without_generated_key" {
 
   variables {
     project_id                    = "example-csk-project"
+    create_service_account_key    = false
     write_local_credential_bundle = true
     write_artifacts               = false
   }
 
   expect_failures = [
-    local_sensitive_file.credential_bundle,
+    terraform_data.identity_configuration,
   ]
+}
+
+run "recommended_no_key_posture" {
+  command = apply
+
+  variables {
+    project_id                    = "example-csk-project"
+    create_service_account_key    = false
+    write_local_credential_bundle = false
+    write_artifacts               = false
+  }
+
+  assert {
+    condition     = output.credential_bundle_status == "disabled"
+    error_message = "Recommended WIF posture must not write local key material."
+  }
+
+  assert {
+    condition     = output.identity.credential_type == "external"
+    error_message = "No-key posture must require an external keyless credential strategy such as WIF."
+  }
 }
 
 run "existing_network" {

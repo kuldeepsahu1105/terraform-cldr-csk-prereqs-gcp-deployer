@@ -278,12 +278,9 @@ variable "existing_service_account_email" {
 }
 
 variable "service_account_project_roles" {
-  description = "Project roles granted to the downstream service account. Review and reduce to match the verified CCF contract."
+  description = "Explicit project roles granted to the downstream service account. Empty by default because no authoritative public CCF GCP role contract is available."
   type        = set(string)
-  default = [
-    "roles/compute.networkViewer",
-    "roles/compute.viewer",
-  ]
+  default     = []
   validation {
     condition     = alltrue([for role in var.service_account_project_roles : startswith(role, "roles/") || startswith(role, "projects/") || startswith(role, "organizations/")])
     error_message = "service_account_project_roles must contain valid IAM role names."
@@ -291,9 +288,9 @@ variable "service_account_project_roles" {
 }
 
 variable "create_service_account_key" {
-  description = "Create a service account key. Prefer Workload Identity Federation; key material is sensitive and remains in Terraform state."
+  description = "Create a JSON service-account key for operational handoff. Defaults on for parity; disable for the recommended production WIF/no-key posture."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "workload_identity_principals" {
@@ -376,9 +373,9 @@ variable "artifacts_directory" {
 }
 
 variable "write_local_credential_bundle" {
-  description = "Write generated GCP service-account key material to a mode-0600 local bundle. High-risk and default-off; prefer workload identity."
+  description = "Write generated GCP service-account key material to a mode-0600 local bundle. Defaults on for operational parity; disable with key creation for recommended production WIF."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "credential_bundle_filename" {

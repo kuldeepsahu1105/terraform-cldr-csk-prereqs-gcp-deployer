@@ -37,7 +37,7 @@ resource "google_service_account_iam_member" "workload_identity" {
 }
 
 resource "google_service_account_key" "this" {
-  count = var.create_service_account_key ? 1 : 0
+  count = var.create_service_account && var.create_service_account_key ? 1 : 0
 
   service_account_id = google_service_account.this[0].name
   public_key_type    = "TYPE_X509_PEM_FILE"
