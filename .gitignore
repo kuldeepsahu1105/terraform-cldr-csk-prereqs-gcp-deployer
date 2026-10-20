@@ -8,6 +8,8 @@ crash.*.log
 *.tfplan
 generated/
 *-gcp-credentials.json
+*-csk-prerequisites.json
+*-cost-assumptions.md
 .DS_Store
 .env
 *.pem

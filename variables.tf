@@ -48,7 +48,7 @@ variable "region" {
 }
 
 variable "name_prefix" {
-  description = "Lowercase prefix used for resource names."
+  description = "Validated deployment identity used to derive every default resource name, label, and artifact filename."
   type        = string
   default     = "cldr-csk"
   validation {
@@ -143,6 +143,10 @@ variable "subnets" {
   validation {
     condition     = alltrue([for _, subnet in var.subnets : subnet.flow_logs_sampling >= 0 && subnet.flow_logs_sampling <= 1])
     error_message = "flow_logs_sampling must be between 0 and 1."
+  }
+  validation {
+    condition     = alltrue([for key in keys(var.subnets) : can(regex("^[a-z][a-z0-9-]*[a-z0-9]$|^[a-z]$", key))])
+    error_message = "Subnet keys must be lowercase GCP name components starting with a letter and ending with a letter or digit."
   }
 }
 
@@ -258,11 +262,11 @@ variable "create_service_account" {
 }
 
 variable "service_account_id" {
-  description = "Account ID for a created service account."
+  description = "Optional explicit account ID override. Defaults to a deterministic name derived from name_prefix."
   type        = string
-  default     = "cldr-csk-deployer"
+  default     = null
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.service_account_id))
+    condition     = var.service_account_id == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.service_account_id))
     error_message = "service_account_id must satisfy GCP service account ID syntax."
   }
 }
@@ -312,6 +316,13 @@ variable "storage_bucket_name" {
   description = "Globally unique bucket name. Defaults to <project_id>-<prefix>-artifacts."
   type        = string
   default     = null
+  validation {
+    condition = (
+      var.storage_bucket_name == null ||
+      can(regex("^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$", var.storage_bucket_name))
+    )
+    error_message = "storage_bucket_name must be a valid 3-63 character GCS bucket name."
+  }
 }
 
 variable "storage_force_destroy" {
@@ -345,6 +356,10 @@ variable "dns_zones" {
   validation {
     condition     = alltrue([for _, zone in var.dns_zones : endswith(zone.dns_name, ".") && contains(["private", "public"], zone.visibility)])
     error_message = "Each dns_name must end with a dot and visibility must be private or public."
+  }
+  validation {
+    condition     = alltrue([for key in keys(var.dns_zones) : can(regex("^[a-z][a-z0-9-]*[a-z0-9]$|^[a-z]$", key))])
+    error_message = "DNS zone keys must be lowercase GCP name components starting with a letter and ending with a letter or digit."
   }
 }
 

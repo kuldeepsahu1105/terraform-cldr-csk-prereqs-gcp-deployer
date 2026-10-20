@@ -1,6 +1,14 @@
+locals {
+  normalized_name = (
+    length(var.name) <= 63
+    ? var.name
+    : "${trim(substr(var.name, 0, 54), "-")}-${substr(sha256(var.name), 0, 8)}"
+  )
+}
+
 resource "google_dns_managed_zone" "this" {
   project       = var.project_id
-  name          = substr(var.name, 0, 63)
+  name          = local.normalized_name
   dns_name      = var.dns_name
   description   = coalesce(var.description, "Cloudera CSK/CCF managed zone")
   visibility    = var.visibility

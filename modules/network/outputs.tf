@@ -26,6 +26,25 @@ output "nat" {
   }
 }
 
+output "resource_names" {
+  value = {
+    network = var.create_vpc ? google_compute_network.this[0].name : local.existing_network_name
+    subnets = merge(
+      local.subnet_names,
+      { for key, subnet in data.google_compute_subnetwork.existing : key => subnet.name }
+    )
+    firewall_rules = compact([
+      try(google_compute_firewall.internal[0].name, null),
+      try(google_compute_firewall.admin[0].name, null),
+      try(google_compute_firewall.iap_ssh[0].name, null),
+    ])
+    routers                    = { for region, router in google_compute_router.this : region => router.name }
+    nat                        = { for region, gateway in google_compute_router_nat.this : region => gateway.name }
+    bastion                    = try(google_compute_instance.bastion[0].name, null)
+    bastion_service_account_id = var.enable_bastion ? local.bastion_service_account_id : null
+  }
+}
+
 output "bastion" {
   value = var.enable_bastion ? {
     name            = google_compute_instance.bastion[0].name

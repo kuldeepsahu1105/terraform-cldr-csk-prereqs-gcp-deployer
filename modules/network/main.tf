@@ -21,6 +21,18 @@ locals {
   network_self_link           = var.create_vpc ? google_compute_network.this[0].self_link : data.google_compute_network.existing[0].self_link
   created_subnets             = { for key, subnet in var.subnets : key => subnet if subnet.create }
   reused_subnets              = { for key, subnet in var.subnets : key => subnet if !subnet.create }
+  subnet_name_candidates      = { for key in keys(local.created_subnets) : key => "${var.name_prefix}-${key}" }
+  subnet_names = {
+    for key, name in local.subnet_name_candidates : key => (
+      length(name) <= 63 ? name : "${trim(substr(name, 0, 54), "-")}-${substr(sha256(name), 0, 8)}"
+    )
+  }
+  bastion_service_account_id_candidate = "${var.name_prefix}-bastion"
+  bastion_service_account_id = (
+    length(local.bastion_service_account_id_candidate) <= 30
+    ? local.bastion_service_account_id_candidate
+    : "${trim(substr(local.bastion_service_account_id_candidate, 0, 21), "-")}-${substr(sha256(local.bastion_service_account_id_candidate), 0, 8)}"
+  )
   subnet_self_links = merge(
     { for key, subnet in google_compute_subnetwork.this : key => subnet.self_link },
     { for key, subnet in local.reused_subnets : key => subnet.existing_self_link }
@@ -49,7 +61,7 @@ resource "google_compute_subnetwork" "this" {
   for_each = local.created_subnets
 
   project                  = local.network_project_id
-  name                     = "${var.name_prefix}-${each.key}"
+  name                     = local.subnet_names[each.key]
   region                   = coalesce(each.value.region, var.region)
   network                  = local.network_self_link
   ip_cidr_range            = each.value.cidr
@@ -168,8 +180,8 @@ resource "google_service_account" "bastion" {
   count = var.enable_bastion ? 1 : 0
 
   project      = var.project_id
-  account_id   = substr("${var.name_prefix}-bastion", 0, 30)
-  display_name = "CSK prerequisite bastion"
+  account_id   = local.bastion_service_account_id
+  display_name = "${var.name_prefix} CSK prerequisite bastion"
 }
 
 resource "google_compute_instance" "bastion" {

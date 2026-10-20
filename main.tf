@@ -56,7 +56,7 @@ module "identity" {
   project_id                     = var.project_id
   name_prefix                    = var.name_prefix
   create_service_account         = var.create_service_account
-  service_account_id             = var.service_account_id
+  service_account_id             = local.effective_service_account_id
   existing_service_account_email = var.existing_service_account_email
   project_roles                  = var.service_account_project_roles
   create_service_account_key     = var.create_service_account_key
@@ -93,7 +93,7 @@ module "dns" {
   network_self_links = length(each.value.network_self_links) > 0 ? each.value.network_self_links : [module.network.network_self_link]
   force_destroy      = each.value.force_destroy
   enable_dnssec      = each.value.enable_dnssec
-  labels             = merge(local.common_labels, each.value.labels)
+  labels             = merge(each.value.labels, local.common_labels)
 
   depends_on = [google_project_service.required]
 }

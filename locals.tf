@@ -1,7 +1,20 @@
 locals {
   common_labels = merge(var.labels, {
-    component = "prerequisites"
+    component  = "prerequisites"
+    deployment = var.name_prefix
   })
+
+  default_service_account_id_raw = "${var.name_prefix}-deployer"
+  default_service_account_id = (
+    length(local.default_service_account_id_raw) <= 30
+    ? local.default_service_account_id_raw
+    : "${trim(substr(local.default_service_account_id_raw, 0, 21), "-")}-${substr(sha256(local.default_service_account_id_raw), 0, 8)}"
+  )
+  effective_service_account_id = (
+    var.create_service_account
+    ? coalesce(var.service_account_id, local.default_service_account_id)
+    : split("@", var.existing_service_account_email)[0]
+  )
 
   credential_strategy = (
     length(var.workload_identity_principals) > 0 && var.create_service_account_key

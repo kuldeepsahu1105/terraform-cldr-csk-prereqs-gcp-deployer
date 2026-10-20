@@ -1,5 +1,11 @@
 # Full reference
 
+## Naming and deployment identity
+
+`name_prefix` is required to be 3-24 lowercase characters using letters, digits, and hyphens, beginning with a letter and ending with a letter or digit. It is the single naming and label boundary for the deployment. The project ID is never rewritten. Explicit service-account ID, bucket name, credential filename, and existing-resource references remain authoritative.
+
+Default patterns match the README naming table. Subnet and DNS logical keys must also satisfy lowercase GCP component syntax. When a composed name exceeds its provider limit, Terraform preserves a readable prefix and appends an eight-character SHA-256 fragment; this makes normalization stable across plans rather than relying on random suffixes. Every label-capable created resource receives `deployment=<prefix>` and `component=prerequisites`; these identity labels cannot be overridden by per-zone labels.
+
 ## Project and API lifecycle
 
 Set `create_project=false` to reuse `project_id` (default). Set it true only with `billing_account` and exactly one of `organization_id` or `folder_id`. Project creation disables the insecure default network. Selected Google APIs are enabled unless `enable_required_apis=false`; disabling API management means an administrator must enable Compute Engine, IAM, Service Usage, and any selected DNS or Storage APIs.
@@ -71,7 +77,7 @@ Optional storage is regional, private, uniform-access, versioned, and public-acc
 
 Cloud DNS supports public and private zones. Public zones can enable DNSSEC and expose authoritative name servers for registrar or parent-zone delegation. Private zones attach to the configured VPC unless explicit network self-links are supplied.
 
-`generated/prerequisites.json` contains only non-secret project, network, identity, storage, DNS, and feature metadata. `generated/cost-assumptions.md` identifies cost drivers rather than claiming static prices.
+`generated/<prefix>-csk-prerequisites.json` contains only non-secret project, network, identity, storage, DNS, and feature metadata. `generated/<prefix>-cost-assumptions.md` identifies cost drivers rather than claiming static prices.
 
 Root outputs provide semantic deployment surfaces for the network/subnets/firewalls, regional NAT status, storage, DNS, identity IDs and role scopes, bastion/admin access, prerequisite/cost file paths, sensitive credential-bundle path, non-secret bundle status, and hosted CCF registration status.
 

@@ -15,6 +15,21 @@ run "safe_defaults" {
   }
 
   assert {
+    condition     = output.deployment_naming.service_account_id == "cldr-csk-deployer"
+    error_message = "Default identity names must derive from the deployment prefix."
+  }
+
+  assert {
+    condition     = output.deployment_naming.labels.deployment == "cldr-csk"
+    error_message = "Common labels must carry the deployment prefix."
+  }
+
+  assert {
+    condition     = output.deployment_naming.artifacts.prerequisites == "cldr-csk-csk-prerequisites.json"
+    error_message = "Generated prerequisite artifacts must be prefix-scoped."
+  }
+
+  assert {
     condition     = output.bastion == null
     error_message = "The bastion must be disabled by default."
   }
@@ -32,6 +47,81 @@ run "safe_defaults" {
   assert {
     condition     = !strcontains(output.prerequisites_json, "robot_secret")
     error_message = "The generated prerequisites JSON must not contain CCF robot secrets."
+  }
+}
+
+run "deterministic_long_names" {
+  command = apply
+
+  variables {
+    project_id      = "abcdefghijklmnopqrstuvwx123456"
+    name_prefix     = "abcdefghijklmnopqrstuvwx"
+    enable_storage  = true
+    write_artifacts = false
+    subnets = {
+      extraordinarily-long-private-subnet-component = {
+        cidr = "10.40.0.0/20"
+      }
+    }
+  }
+
+  assert {
+    condition     = output.deployment_naming.service_account_id == "${trim(substr("abcdefghijklmnopqrstuvwx-deployer", 0, 21), "-")}-${substr(sha256("abcdefghijklmnopqrstuvwx-deployer"), 0, 8)}"
+    error_message = "Long service-account IDs must use deterministic hash truncation."
+  }
+
+  assert {
+    condition     = output.deployment_naming.storage_bucket == "${trim(substr("abcdefghijklmnopqrstuvwx123456-abcdefghijklmnopqrstuvwx-artifacts", 0, 54), "-")}-${substr(sha256("abcdefghijklmnopqrstuvwx123456-abcdefghijklmnopqrstuvwx-artifacts"), 0, 8)}"
+    error_message = "Long default bucket names must use deterministic hash truncation."
+  }
+
+  assert {
+    condition     = output.deployment_naming.network.subnets["extraordinarily-long-private-subnet-component"] == "${trim(substr("abcdefghijklmnopqrstuvwx-extraordinarily-long-private-subnet-component", 0, 54), "-")}-${substr(sha256("abcdefghijklmnopqrstuvwx-extraordinarily-long-private-subnet-component"), 0, 8)}"
+    error_message = "Long subnet names must use deterministic hash truncation."
+  }
+
+  assert {
+    condition     = length(output.deployment_naming.network.subnets["extraordinarily-long-private-subnet-component"]) <= 63
+    error_message = "Normalized subnet names must satisfy the GCP 63-character limit."
+  }
+}
+
+run "explicit_naming_overrides" {
+  command = apply
+
+  variables {
+    project_id         = "preserved-project-id"
+    name_prefix        = "team-csk"
+    service_account_id = "explicit-csk-identity"
+    write_artifacts    = false
+  }
+
+  assert {
+    condition     = output.project_id == "preserved-project-id"
+    error_message = "Prefix naming must never rewrite an explicit project ID."
+  }
+
+  assert {
+    condition     = output.deployment_naming.service_account_id == "explicit-csk-identity"
+    error_message = "Explicit service-account naming overrides must be preserved."
+  }
+}
+
+run "existing_identity_name" {
+  command = apply
+
+  variables {
+    project_id                     = "preserved-project-id"
+    name_prefix                    = "team-csk"
+    create_service_account         = false
+    existing_service_account_email = "existing-csk@preserved-project-id.iam.gserviceaccount.com"
+    service_account_project_roles  = []
+    write_artifacts                = false
+  }
+
+  assert {
+    condition     = output.deployment_naming.service_account_id == "existing-csk"
+    error_message = "Existing service-account identity must remain authoritative in naming outputs."
   }
 }
 

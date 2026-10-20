@@ -3,6 +3,23 @@ output "project_id" {
   value       = var.project_id
 }
 
+output "deployment_naming" {
+  description = "Prefix-driven effective names for created resources and generated artifacts."
+  value = {
+    prefix             = var.name_prefix
+    labels             = local.common_labels
+    network            = module.network.resource_names
+    service_account_id = local.effective_service_account_id
+    storage_bucket     = var.enable_storage ? try(module.storage[0].bucket_name, null) : null
+    dns_zones          = { for key, zone in module.dns : key => zone.name }
+    artifacts = {
+      prerequisites    = "${var.name_prefix}-csk-prerequisites.json"
+      cost_assumptions = "${var.name_prefix}-cost-assumptions.md"
+      credentials      = local.credential_bundle_filename
+    }
+  }
+}
+
 output "network_self_link" {
   description = "Created or reused VPC self-link."
   value       = module.network.network_self_link

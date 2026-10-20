@@ -4,6 +4,24 @@ Production-oriented Terraform for preparing Google Cloud resources used by the n
 
 The safe default reuses an existing GCP project, creates a custom-mode VPC with private regional subnets, enables Private Google Access and flow logs, provides Cloud NAT egress, creates a least-privilege downstream service account, and exposes no direct administrative ingress. Every optional surface is feature-switched.
 
+## Prefix-driven naming
+
+`name_prefix` is the validated deployment identity. Explicit project IDs, existing-resource references, `service_account_id`, `storage_bucket_name`, and `credential_bundle_filename` overrides are preserved; otherwise every created resource and artifact derives from the prefix.
+
+| Surface | Default pattern |
+|---|---|
+| VPC | `<prefix>-vpc` |
+| Subnet | `<prefix>-<subnet-key>` |
+| Firewall | `<prefix>-allow-{internal,admin,iap-ssh}` |
+| Router / NAT | `<prefix>-<region>-{router,nat}` |
+| Bastion / tag / service account | `<prefix>-bastion`, `<prefix>-admin`, `<prefix>-deployer` |
+| Storage bucket | `<project-id>-<prefix>-artifacts` |
+| DNS managed zone | `<prefix>-<zone-key>` |
+| Credential bundle | `<prefix>-gcp-credentials.json` |
+| Prerequisites / cost report | `<prefix>-csk-prerequisites.json`, `<prefix>-cost-assumptions.md` |
+
+All supported labels include `deployment=<prefix>`. Names exceeding a GCP limit use stable truncation plus the first eight characters of the SHA-256 hash; valid shorter names are unchanged.
+
 ## Quick start
 
 ```bash
@@ -31,7 +49,7 @@ For production CI, use Workload Identity Federation and service-account imperson
 - Restricted firewall policy, IAP SSH, OS Login, and optional private bastion.
 - Optional regional GCS storage and Cloud DNS public/private zones.
 - Created or reused service account with explicitly configured project roles and optional workload-identity principals.
-- Non-secret `generated/prerequisites.json` and `generated/cost-assumptions.md`.
+- Non-secret `generated/<prefix>-csk-prerequisites.json` and `generated/<prefix>-cost-assumptions.md`.
 - Optional mode-0600 local credential bundle for legacy key-based handoff; default off and gitignored.
 - Hosted CCF credential registration is **off by default** and never assumes an undocumented API.
 

@@ -1,6 +1,16 @@
+locals {
+  default_bucket_name_candidate = "${var.project_id}-${var.name_prefix}-artifacts"
+  default_bucket_name = (
+    length(local.default_bucket_name_candidate) <= 63
+    ? local.default_bucket_name_candidate
+    : "${trim(substr(local.default_bucket_name_candidate, 0, 54), "-")}-${substr(sha256(local.default_bucket_name_candidate), 0, 8)}"
+  )
+  effective_bucket_name = coalesce(var.bucket_name, local.default_bucket_name)
+}
+
 resource "google_storage_bucket" "this" {
   project                     = var.project_id
-  name                        = coalesce(var.bucket_name, "${var.project_id}-${var.name_prefix}-artifacts")
+  name                        = local.effective_bucket_name
   location                    = var.region
   storage_class               = "STANDARD"
   force_destroy               = var.force_destroy
