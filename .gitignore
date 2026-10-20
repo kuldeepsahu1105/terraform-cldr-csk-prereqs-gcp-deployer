@@ -7,6 +7,7 @@ crash.*.log
 !terraform.tfvars.sample
 *.tfplan
 generated/
+*-gcp-credentials.json
 .DS_Store
 .env
 *.pem

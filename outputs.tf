@@ -13,20 +13,55 @@ output "subnet_self_links" {
   value       = module.network.subnet_self_links
 }
 
+output "network" {
+  description = "Network, subnet, firewall, and NAT metadata."
+  value = {
+    self_link      = module.network.network_self_link
+    subnets        = module.network.subnet_self_links
+    firewall_rules = module.network.firewall_rule_names
+    nat            = module.network.nat
+  }
+}
+
+output "firewall_rule_names" {
+  description = "Created firewall rule names."
+  value       = module.network.firewall_rule_names
+}
+
+output "nat_status" {
+  description = "Regional Cloud NAT enablement and resource names."
+  value       = module.network.nat
+}
+
 output "service_account_email" {
   description = "Downstream CSK/CCF service account identity."
   value       = module.identity.service_account_email
 }
 
-output "service_account_key" {
-  description = "Generated service-account private key data, when explicitly enabled. Prefer workload identity."
-  value       = module.identity.service_account_key
-  sensitive   = true
+output "identity" {
+  description = "Non-secret downstream identity IDs, role assignments, scopes, and credential strategy."
+  value = {
+    service_account_email     = module.identity.service_account_email
+    service_account_unique_id = module.identity.service_account_unique_id
+    service_account_name      = module.identity.service_account_name
+    role_assignments          = local.credential_role_assignments
+    scopes                    = distinct([for assignment in local.credential_role_assignments : assignment.scope])
+    credential_type           = local.credential_strategy
+  }
 }
 
 output "storage_bucket" {
   description = "Optional downstream artifact bucket."
   value       = try(module.storage[0].bucket_name, null)
+}
+
+output "storage" {
+  description = "Optional storage status and identifiers."
+  value = {
+    enabled   = var.enable_storage
+    name      = try(module.storage[0].bucket_name, null)
+    self_link = try(module.storage[0].bucket_self_link, null)
+  }
 }
 
 output "dns_zones" {
@@ -46,14 +81,45 @@ output "bastion" {
   value       = module.network.bastion
 }
 
+output "admin_access" {
+  description = "Optional bastion and administrative access metadata."
+  value = {
+    bastion                = module.network.bastion
+    iap_ssh_enabled        = var.enable_iap_ssh
+    os_login_enabled       = var.enable_os_login
+    direct_ingress_enabled = var.enable_admin_ingress
+  }
+}
+
 output "prerequisites_json" {
   description = "Non-secret prerequisites document for downstream automation."
   value       = local.prerequisites_json
 }
 
+output "prerequisites_json_file" {
+  description = "Path to the generated non-secret prerequisites JSON file."
+  value       = try(local_file.prerequisites[0].filename, null)
+}
+
 output "cost_assumptions_report" {
   description = "Human-readable cost and architecture assumptions."
   value       = local.cost_assumptions_report
+}
+
+output "cost_report_file" {
+  description = "Path to the generated cost and assumptions report."
+  value       = try(local_file.cost_assumptions[0].filename, null)
+}
+
+output "credential_bundle_file" {
+  description = "Path to the opt-in mode-0600 local credential bundle. Treat the path and file as sensitive."
+  value       = try(local_sensitive_file.credential_bundle[0].filename, null)
+  sensitive   = true
+}
+
+output "credential_bundle_status" {
+  description = "Non-secret local credential bundle status."
+  value       = var.write_local_credential_bundle ? "written-sensitive-local-file" : "disabled"
 }
 
 output "hosted_ccf_registration_status" {

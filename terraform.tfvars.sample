@@ -28,6 +28,11 @@ service_account_project_roles = [
 ]
 create_service_account_key = false
 
+# High-risk legacy handoff. Keep both false for Workload Identity Federation.
+# Enabling writes generated private-key JSON to generated/<prefix>-gcp-credentials.json
+# with mode 0600. The file is gitignored but still requires secure deletion/rotation.
+write_local_credential_bundle = false
+
 enable_storage = false
 
 dns_zones = {

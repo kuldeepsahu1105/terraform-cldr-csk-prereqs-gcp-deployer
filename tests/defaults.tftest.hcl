@@ -25,9 +25,62 @@ run "safe_defaults" {
   }
 
   assert {
+    condition     = output.credential_bundle_status == "disabled"
+    error_message = "The sensitive local credential bundle must be disabled by default."
+  }
+
+  assert {
     condition     = !strcontains(output.prerequisites_json, "robot_secret")
     error_message = "The generated prerequisites JSON must not contain CCF robot secrets."
   }
+}
+
+run "explicit_local_credential_bundle" {
+  command = apply
+
+  variables {
+    project_id                    = "example-csk-project"
+    create_service_account_key    = true
+    write_local_credential_bundle = true
+    write_artifacts               = false
+  }
+
+  override_resource {
+    target = module.identity.google_service_account_key.this[0]
+    values = {
+      name        = "projects/example-csk-project/serviceAccounts/example/keys/test-key"
+      private_key = "eyJwcml2YXRlX2tleSI6InRlc3Qtb25seSJ9"
+    }
+  }
+
+  assert {
+    condition     = output.credential_bundle_status == "written-sensitive-local-file"
+    error_message = "The bundle status must report the explicit local write."
+  }
+
+  assert {
+    condition     = endswith(nonsensitive(output.credential_bundle_file), "cldr-csk-gcp-credentials.json")
+    error_message = "The bundle must use the deterministic gitignored filename."
+  }
+
+  assert {
+    condition     = !strcontains(nonsensitive(local_sensitive_file.credential_bundle[0].content), "robot_secret")
+    error_message = "The local credential bundle must never include robot credentials."
+  }
+}
+
+run "reject_bundle_without_generated_key" {
+  command = plan
+
+  variables {
+    project_id                    = "example-csk-project"
+    write_local_credential_bundle = true
+    write_artifacts               = false
+  }
+
+  expect_failures = [
+    local_sensitive_file.credential_bundle,
+  ]
 }
 
 run "existing_network" {

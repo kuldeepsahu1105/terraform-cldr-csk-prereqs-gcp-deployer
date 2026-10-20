@@ -360,6 +360,25 @@ variable "artifacts_directory" {
   default     = "generated"
 }
 
+variable "write_local_credential_bundle" {
+  description = "Write generated GCP service-account key material to a mode-0600 local bundle. High-risk and default-off; prefer workload identity."
+  type        = bool
+  default     = false
+}
+
+variable "credential_bundle_filename" {
+  description = "Optional deterministic filename for the sensitive local credential bundle. Defaults to <name_prefix>-gcp-credentials.json."
+  type        = string
+  default     = null
+  validation {
+    condition = (
+      var.credential_bundle_filename == null ||
+      can(regex("^[A-Za-z0-9][A-Za-z0-9._-]*\\.json$", var.credential_bundle_filename))
+    )
+    error_message = "credential_bundle_filename must be a basename ending in .json; directory traversal is not allowed."
+  }
+}
+
 variable "enable_hosted_ccf_registration" {
   description = "Enable hosted/managed CCF credential registration preparation. Default is intentionally off."
   type        = bool

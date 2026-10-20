@@ -8,14 +8,16 @@ locals {
       region = var.region
     }
     network = {
-      self_link = module.network.network_self_link
-      subnets   = module.network.subnet_self_links
-      cloud_nat = var.enable_cloud_nat
+      self_link      = module.network.network_self_link
+      subnets        = module.network.subnet_self_links
+      firewall_rules = module.network.firewall_rule_names
+      cloud_nat      = module.network.nat
     }
     identity = {
-      service_account_email = module.identity.service_account_email
-      credential_form       = length(var.workload_identity_principals) > 0 ? "workload_identity" : (var.create_service_account_key ? "service_account_key" : "external")
-      project_roles         = sort(tolist(var.service_account_project_roles))
+      service_account_email     = module.identity.service_account_email
+      service_account_unique_id = module.identity.service_account_unique_id
+      credential_form           = local.credential_strategy
+      project_roles             = sort(tolist(var.service_account_project_roles))
     }
     storage = {
       enabled = var.enable_storage
@@ -42,6 +44,51 @@ locals {
   }
 
   prerequisites_json = jsonencode(local.prerequisites)
+
+  credential_bundle_filename = coalesce(var.credential_bundle_filename, "${var.name_prefix}-gcp-credentials.json")
+  credential_role_assignments = [
+    for role in sort(tolist(var.service_account_project_roles)) : {
+      name  = role
+      scope = "//cloudresourcemanager.googleapis.com/projects/${var.project_id}"
+    }
+  ]
+  credential_bundle = {
+    schema_version = 1
+    cloud = {
+      provider        = "gcp"
+      project_id      = var.project_id
+      organization_id = var.organization_id
+      folder_id       = var.folder_id
+    }
+    identity = {
+      type                      = "service_account"
+      service_account_email     = module.identity.service_account_email
+      service_account_unique_id = module.identity.service_account_unique_id
+    }
+    authorization = {
+      role_assignments = local.credential_role_assignments
+      scopes           = distinct([for assignment in local.credential_role_assignments : assignment.scope])
+    }
+    credential = {
+      type             = "service_account_key"
+      key_resource_id  = module.identity.service_account_key_name
+      private_key_json = module.identity.service_account_key
+    }
+    hosted_ccf = {
+      base_url              = var.ccf_base_url
+      domain                = var.ccf_domain
+      organization          = var.ccf_organization
+      cloud_credential_name = var.ccf_cloud_credential_name
+      registration_enabled  = var.enable_hosted_ccf_registration
+      registration_mode     = var.enable_hosted_ccf_registration ? var.ccf_registration_mode : "disabled"
+    }
+    handling = {
+      sensitive            = true
+      rotation_required    = true
+      recommended_strategy = "workload_identity_federation"
+    }
+  }
+  credential_bundle_json = jsonencode(local.credential_bundle)
 
   cost_assumptions_report = <<-EOT
   # GCP prerequisite cost and architecture assumptions
@@ -82,4 +129,19 @@ resource "local_file" "cost_assumptions" {
   filename        = "${path.root}/${var.artifacts_directory}/cost-assumptions.md"
   content         = local.cost_assumptions_report
   file_permission = "0600"
+}
+
+resource "local_sensitive_file" "credential_bundle" {
+  count = var.write_local_credential_bundle ? 1 : 0
+
+  filename        = "${path.root}/${var.artifacts_directory}/${local.credential_bundle_filename}"
+  content         = local.credential_bundle_json
+  file_permission = "0600"
+
+  lifecycle {
+    precondition {
+      condition     = var.create_service_account && var.create_service_account_key
+      error_message = "write_local_credential_bundle requires explicit create_service_account=true and create_service_account_key=true."
+    }
+  }
 }

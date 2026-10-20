@@ -32,6 +32,7 @@ For production CI, use Workload Identity Federation and service-account imperson
 - Optional regional GCS storage and Cloud DNS public/private zones.
 - Created or reused service account with explicitly configured project roles and optional workload-identity principals.
 - Non-secret `generated/prerequisites.json` and `generated/cost-assumptions.md`.
+- Optional mode-0600 local credential bundle for legacy key-based handoff; default off and gitignored.
 - Hosted CCF credential registration is **off by default** and never assumes an undocumented API.
 
 See [the full reference](docs/README-full-reference.md) for security, credential, migration, and feature details.
@@ -59,6 +60,19 @@ Choose a unique `ccf_cloud_credential_name`, the GCP `project_id`, and the servi
 
 The default roles are intentionally narrow read/storage roles and may not cover a future verified CCF provisioning contract. Add only documented permissions and scope custom roles to the target project.
 
+### Local credential bundle (legacy, opt-in)
+
+Workload Identity Federation is the preferred credential strategy. If a verified downstream workflow still requires a service-account key, both controls must be explicitly enabled:
+
+```hcl
+create_service_account_key      = true
+write_local_credential_bundle   = true
+```
+
+Terraform writes `generated/<name_prefix>-gcp-credentials.json` with mode `0600`. The sensitive provider-neutral bundle contains project and hierarchy context, service-account IDs, assigned roles/scopes, private-key JSON, and non-secret hosted CCF handoff metadata. It never contains robot access keys, robot secret keys, or tokens. The path output is itself marked sensitive; key content is not exposed as a Terraform output.
+
+The bundle is gitignored, but it remains present in Terraform state and on the execution host. Transfer it only through an approved secret channel, import it immediately into the destination secret store, rotate/revoke the key after handoff or on suspected disclosure, and securely delete the local file and any CI workspace copies. Do not enable this option on persistent or multi-tenant runners.
+
 ## Hosted CCF contract boundary
 
 `enable_hosted_ccf_registration=false` by default. Manual mode validates the required metadata and credential form but makes no network request. Script mode requires an operator-supplied executable, verified API path, and payload template. Secrets are passed only through the child process environment with Terraform command output suppressed. The repository does not guess CCF endpoint, authentication, or payload semantics.
@@ -69,6 +83,8 @@ The default roles are intentionally narrow read/storage roles and may not cover 
 terraform fmt -recursive
 terraform init -backend=false
 terraform validate
+terraform test
+./scripts/check-sensitive-artifacts.sh
 pre-commit run --all-files
 ```
 

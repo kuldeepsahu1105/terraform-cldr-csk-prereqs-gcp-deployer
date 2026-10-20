@@ -33,6 +33,21 @@ Do not send credential material through email, chat, ticket attachments, Terrafo
 
 `create_service_account_key=true` is intentionally opt-in. The private key remains in Terraform state even though its output is sensitive. Secure the state backend accordingly.
 
+### Local credential bundle
+
+`write_local_credential_bundle=false` by default and cannot be enabled unless Terraform is also explicitly creating the service account and its key. When enabled, `local_sensitive_file` writes `${artifacts_directory}/<name_prefix>-gcp-credentials.json` with mode `0600`. An optional `credential_bundle_filename` may change only the basename, preventing directory traversal.
+
+The bundle uses a provider-neutral schema:
+
+- `cloud`: provider, project ID, organization ID, and folder ID.
+- `identity`: service-account email and unique ID.
+- `authorization`: assigned IAM role names with project scope URIs.
+- `credential`: credential type, key resource ID, and private-key JSON.
+- `hosted_ccf`: non-secret base URL/domain/organization, credential name, mode, and enabled status.
+- `handling`: sensitivity, rotation requirement, and WIF recommendation.
+
+Robot credentials and tokens are never included. The bundle path is a sensitive Terraform output; bundle content is not output. The file and key still exist in state and on disk. Copy through an approved secret channel, verify destination import, rotate/revoke the key, then securely delete local and CI copies. Prefer ephemeral runners if this legacy path is unavoidable.
+
 ## Hosted/managed CCF registration
 
 The standard self-managed CCF path is independent of this integration.
@@ -57,6 +72,8 @@ Optional storage is regional, private, uniform-access, versioned, and public-acc
 Cloud DNS supports public and private zones. Public zones can enable DNSSEC and expose authoritative name servers for registrar or parent-zone delegation. Private zones attach to the configured VPC unless explicit network self-links are supplied.
 
 `generated/prerequisites.json` contains only non-secret project, network, identity, storage, DNS, and feature metadata. `generated/cost-assumptions.md` identifies cost drivers rather than claiming static prices.
+
+Root outputs provide semantic deployment surfaces for the network/subnets/firewalls, regional NAT status, storage, DNS, identity IDs and role scopes, bastion/admin access, prerequisite/cost file paths, sensitive credential-bundle path, non-secret bundle status, and hosted CCF registration status.
 
 ## Feature dependencies
 

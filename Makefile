@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 
-.PHONY: init fmt fmt-check validate test plan docs clean
+.PHONY: init fmt fmt-check validate test safety plan docs clean
 
 init:
 	terraform init -backend=false
@@ -16,6 +16,9 @@ validate: init fmt-check
 
 test: init
 	terraform test
+
+safety:
+	./scripts/check-sensitive-artifacts.sh
 
 plan:
 	terraform plan

@@ -7,9 +7,17 @@ resource "google_service_account" "this" {
   description  = "Least-privilege identity prepared for downstream Cloudera onboarding."
 }
 
+data "google_service_account" "existing" {
+  count = var.create_service_account ? 0 : 1
+
+  project    = var.project_id
+  account_id = var.existing_service_account_email
+}
+
 locals {
-  service_account_email = var.create_service_account ? google_service_account.this[0].email : var.existing_service_account_email
-  service_account_name  = "projects/${var.project_id}/serviceAccounts/${local.service_account_email}"
+  service_account_email     = var.create_service_account ? google_service_account.this[0].email : var.existing_service_account_email
+  service_account_name      = "projects/${var.project_id}/serviceAccounts/${local.service_account_email}"
+  service_account_unique_id = var.create_service_account ? google_service_account.this[0].unique_id : data.google_service_account.existing[0].unique_id
 }
 
 resource "google_project_iam_member" "roles" {

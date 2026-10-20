@@ -12,3 +12,10 @@ repos:
     rev: v8.28.0
     hooks:
       - id: gitleaks
+  - repo: local
+    hooks:
+      - id: sensitive-artifacts
+        name: reject tracked credential artifacts
+        entry: ./scripts/check-sensitive-artifacts.sh
+        language: system
+        pass_filenames: false
