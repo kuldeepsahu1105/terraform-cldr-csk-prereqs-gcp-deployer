@@ -1,0 +1,453 @@
+variable "project_id" {
+  description = "GCP project ID to create or reuse."
+  type        = string
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.project_id))
+    error_message = "project_id must be a valid 6-30 character GCP project ID."
+  }
+}
+
+variable "create_project" {
+  description = "Create the target GCP project. When false, project_id must already exist."
+  type        = bool
+  default     = false
+}
+
+variable "project_name" {
+  description = "Display name used when create_project is true."
+  type        = string
+  default     = null
+}
+
+variable "billing_account" {
+  description = "Billing account ID required when creating a project."
+  type        = string
+  default     = null
+}
+
+variable "organization_id" {
+  description = "Organization ID for a newly created project. Mutually exclusive with folder_id."
+  type        = string
+  default     = null
+}
+
+variable "folder_id" {
+  description = "Folder ID for a newly created project. Mutually exclusive with organization_id."
+  type        = string
+  default     = null
+}
+
+variable "region" {
+  description = "Primary GCP region."
+  type        = string
+  default     = "us-central1"
+  validation {
+    condition     = can(regex("^[a-z]+-[a-z]+[0-9]$", var.region))
+    error_message = "region must be a valid GCP region name."
+  }
+}
+
+variable "name_prefix" {
+  description = "Lowercase prefix used for resource names."
+  type        = string
+  default     = "cldr-csk"
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{1,22}[a-z0-9]$", var.name_prefix))
+    error_message = "name_prefix must be 3-24 lowercase letters, digits, or hyphens."
+  }
+}
+
+variable "labels" {
+  description = "Labels applied to supported resources."
+  type        = map(string)
+  default = {
+    managed_by = "terraform"
+    workload   = "cloudera-csk"
+  }
+  validation {
+    condition     = alltrue([for k, v in var.labels : can(regex("^[a-z][a-z0-9_-]{0,62}$", k)) && can(regex("^[a-z0-9_-]{0,63}$", v))])
+    error_message = "Label keys and values must satisfy GCP label syntax."
+  }
+}
+
+variable "impersonate_service_account" {
+  description = "Optional service account email Terraform should impersonate."
+  type        = string
+  default     = null
+}
+
+variable "enable_required_apis" {
+  description = "Enable APIs required by selected features."
+  type        = bool
+  default     = true
+}
+
+variable "create_vpc" {
+  description = "Create a VPC. Set false to use existing_network."
+  type        = bool
+  default     = true
+}
+
+variable "existing_network" {
+  description = "Existing VPC self-link or name when create_vpc is false."
+  type        = string
+  default     = null
+}
+
+variable "network_project_id" {
+  description = "Project that owns the VPC, subnets, routers, NAT, and firewall rules. Defaults to project_id or is inferred from an existing network self-link."
+  type        = string
+  default     = null
+}
+
+variable "routing_mode" {
+  description = "VPC dynamic routing mode."
+  type        = string
+  default     = "REGIONAL"
+  validation {
+    condition     = contains(["REGIONAL", "GLOBAL"], var.routing_mode)
+    error_message = "routing_mode must be REGIONAL or GLOBAL."
+  }
+}
+
+variable "subnets" {
+  description = "Regional private subnet definitions. Existing-network mode may reuse subnets by setting create=false and existing_self_link."
+  type = map(object({
+    region                = optional(string)
+    cidr                  = optional(string)
+    create                = optional(bool, true)
+    existing_self_link    = optional(string)
+    private_google_access = optional(bool, true)
+    secondary_ip_ranges   = optional(map(string), {})
+    enable_flow_logs      = optional(bool, true)
+    flow_logs_sampling    = optional(number, 0.5)
+    flow_logs_metadata    = optional(string, "INCLUDE_ALL_METADATA")
+    purpose               = optional(string)
+    role                  = optional(string)
+  }))
+  default = {
+    csk = {
+      cidr = "10.40.0.0/20"
+    }
+    services = {
+      cidr = "10.40.16.0/22"
+    }
+  }
+  validation {
+    condition = alltrue([
+      for _, subnet in var.subnets :
+      subnet.create ? subnet.cidr != null && can(cidrhost(subnet.cidr, 1)) : subnet.existing_self_link != null && can(regex("^projects/[^/]+/regions/[^/]+/subnetworks/[^/]+$", subnet.existing_self_link))
+    ])
+    error_message = "Created subnets require a valid cidr; reused subnets require a full projects/.../regions/.../subnetworks/... self-link."
+  }
+  validation {
+    condition     = alltrue([for _, subnet in var.subnets : subnet.flow_logs_sampling >= 0 && subnet.flow_logs_sampling <= 1])
+    error_message = "flow_logs_sampling must be between 0 and 1."
+  }
+}
+
+variable "enable_cloud_nat" {
+  description = "Create Cloud Router and Cloud NAT for private subnet egress."
+  type        = bool
+  default     = true
+}
+
+variable "nat_min_ports_per_vm" {
+  description = "Minimum Cloud NAT ports per VM."
+  type        = number
+  default     = 64
+  validation {
+    condition = (
+      var.nat_min_ports_per_vm >= 32 &&
+      var.nat_min_ports_per_vm <= 65536 &&
+      floor(var.nat_min_ports_per_vm) == var.nat_min_ports_per_vm &&
+      pow(2, floor(log(var.nat_min_ports_per_vm, 2))) == var.nat_min_ports_per_vm
+    )
+    error_message = "nat_min_ports_per_vm must be an integer power of two between 32 and 65536."
+  }
+}
+
+variable "enable_admin_ingress" {
+  description = "Allow direct administrative ingress to tagged instances."
+  type        = bool
+  default     = false
+}
+
+variable "admin_source_cidrs" {
+  description = "Trusted IPv4 CIDRs for administrative ingress. Never defaults to the internet."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for cidr in var.admin_source_cidrs : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+    error_message = "admin_source_cidrs must contain valid restricted CIDRs; 0.0.0.0/0 is prohibited."
+  }
+}
+
+variable "admin_ports" {
+  description = "TCP ports exposed by the optional admin firewall rule."
+  type        = list(number)
+  default     = [22]
+  validation {
+    condition     = alltrue([for port in var.admin_ports : port >= 1 && port <= 65535])
+    error_message = "admin_ports values must be between 1 and 65535."
+  }
+}
+
+variable "enable_internal_ingress" {
+  description = "Allow internal traffic between configured subnet CIDRs."
+  type        = bool
+  default     = true
+}
+
+variable "enable_iap_ssh" {
+  description = "Allow SSH from Google IAP TCP forwarding addresses to admin-tagged instances."
+  type        = bool
+  default     = true
+}
+
+variable "enable_bastion" {
+  description = "Create an optional private administration VM."
+  type        = bool
+  default     = false
+}
+
+variable "bastion_subnet_key" {
+  description = "Key in subnets used by the bastion."
+  type        = string
+  default     = "services"
+}
+
+variable "bastion_machine_type" {
+  description = "Machine type for the bastion."
+  type        = string
+  default     = "e2-small"
+}
+
+variable "bastion_zone" {
+  description = "Zone for the bastion. Defaults to <region>-b."
+  type        = string
+  default     = null
+}
+
+variable "bastion_assign_public_ip" {
+  description = "Assign a public IP to the bastion. Prefer IAP with the default false."
+  type        = bool
+  default     = false
+}
+
+variable "enable_os_login" {
+  description = "Enable OS Login on the bastion."
+  type        = bool
+  default     = true
+}
+
+variable "bastion_ssh_users" {
+  description = "IAM members granted OS Login access when the bastion is enabled."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for member in var.bastion_ssh_users : can(regex("^(user|group|serviceAccount):", member))])
+    error_message = "bastion_ssh_users must use IAM member syntax."
+  }
+}
+
+variable "create_service_account" {
+  description = "Create the downstream CSK/CCF service account."
+  type        = bool
+  default     = true
+}
+
+variable "service_account_id" {
+  description = "Account ID for a created service account."
+  type        = string
+  default     = "cldr-csk-deployer"
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.service_account_id))
+    error_message = "service_account_id must satisfy GCP service account ID syntax."
+  }
+}
+
+variable "existing_service_account_email" {
+  description = "Existing service account email when create_service_account is false."
+  type        = string
+  default     = null
+}
+
+variable "service_account_project_roles" {
+  description = "Project roles granted to the downstream service account. Review and reduce to match the verified CCF contract."
+  type        = set(string)
+  default = [
+    "roles/compute.networkViewer",
+    "roles/compute.viewer",
+  ]
+  validation {
+    condition     = alltrue([for role in var.service_account_project_roles : startswith(role, "roles/") || startswith(role, "projects/") || startswith(role, "organizations/")])
+    error_message = "service_account_project_roles must contain valid IAM role names."
+  }
+}
+
+variable "create_service_account_key" {
+  description = "Create a service account key. Prefer Workload Identity Federation; key material is sensitive and remains in Terraform state."
+  type        = bool
+  default     = false
+}
+
+variable "workload_identity_principals" {
+  description = "Principal/principalSet members allowed to impersonate the downstream service account."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for member in var.workload_identity_principals : startswith(member, "principal://") || startswith(member, "principalSet://")])
+    error_message = "workload_identity_principals must be principal:// or principalSet:// IAM members."
+  }
+}
+
+variable "enable_storage" {
+  description = "Create a regional GCS bucket for downstream artifacts."
+  type        = bool
+  default     = false
+}
+
+variable "storage_bucket_name" {
+  description = "Globally unique bucket name. Defaults to <project_id>-<prefix>-artifacts."
+  type        = string
+  default     = null
+}
+
+variable "storage_force_destroy" {
+  description = "Allow Terraform to delete a non-empty bucket."
+  type        = bool
+  default     = false
+}
+
+variable "storage_retention_days" {
+  description = "Optional bucket retention in days."
+  type        = number
+  default     = null
+  validation {
+    condition     = var.storage_retention_days == null || var.storage_retention_days >= 1
+    error_message = "storage_retention_days must be null or at least 1."
+  }
+}
+
+variable "dns_zones" {
+  description = "Optional Cloud DNS public or private managed zones."
+  type = map(object({
+    dns_name           = string
+    visibility         = optional(string, "private")
+    description        = optional(string)
+    network_self_links = optional(list(string), [])
+    force_destroy      = optional(bool, false)
+    enable_dnssec      = optional(bool, true)
+    labels             = optional(map(string), {})
+  }))
+  default = {}
+  validation {
+    condition     = alltrue([for _, zone in var.dns_zones : endswith(zone.dns_name, ".") && contains(["private", "public"], zone.visibility)])
+    error_message = "Each dns_name must end with a dot and visibility must be private or public."
+  }
+}
+
+variable "write_artifacts" {
+  description = "Write non-secret prerequisites.json and cost-assumptions.md files locally."
+  type        = bool
+  default     = true
+}
+
+variable "artifacts_directory" {
+  description = "Local directory for generated non-secret artifacts."
+  type        = string
+  default     = "generated"
+}
+
+variable "enable_hosted_ccf_registration" {
+  description = "Enable hosted/managed CCF credential registration preparation. Default is intentionally off."
+  type        = bool
+  default     = false
+}
+
+variable "ccf_registration_mode" {
+  description = "manual writes no secrets and performs no API call; script invokes an externally supplied verified transport."
+  type        = string
+  default     = "manual"
+  validation {
+    condition     = contains(["manual", "script"], var.ccf_registration_mode)
+    error_message = "ccf_registration_mode must be manual or script."
+  }
+}
+
+variable "ccf_base_url" {
+  description = "Hosted CCF base URL."
+  type        = string
+  default     = null
+}
+
+variable "ccf_domain" {
+  description = "Hosted CCF domain."
+  type        = string
+  default     = null
+}
+
+variable "ccf_organization" {
+  description = "Hosted CCF organization."
+  type        = string
+  default     = null
+}
+
+variable "ccf_robot_access_key" {
+  description = "Hosted CCF robot access key."
+  type        = string
+  sensitive   = true
+  default     = null
+}
+
+variable "ccf_robot_secret_key" {
+  description = "Hosted CCF robot secret key."
+  type        = string
+  sensitive   = true
+  default     = null
+}
+
+variable "ccf_cloud_credential_name" {
+  description = "Name assigned to the hosted CCF GCP cloud credential."
+  type        = string
+  default     = null
+}
+
+variable "ccf_gcp_service_account_key_json" {
+  description = "Optional GCP service-account key JSON supplied to a verified CCF transport. Prefer workload identity."
+  type        = string
+  sensitive   = true
+  default     = null
+}
+
+variable "ccf_gcp_workload_identity" {
+  description = "Optional workload identity configuration supplied to a verified CCF transport."
+  type = object({
+    audience                          = string
+    service_account_impersonation_url = string
+    subject_token_type                = string
+    token_url                         = string
+    credential_source_json            = string
+  })
+  sensitive = true
+  default   = null
+}
+
+variable "ccf_transport_script" {
+  description = "Absolute or module-relative path to an externally supplied executable implementing the verified CCF API contract."
+  type        = string
+  default     = null
+}
+
+variable "ccf_api_path" {
+  description = "Verified CCF credential API path passed to the external transport."
+  type        = string
+  default     = null
+}
+
+variable "ccf_payload_template_path" {
+  description = "Path to an externally maintained payload template matching the verified CCF contract."
+  type        = string
+  default     = null
+}

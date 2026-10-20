@@ -1,0 +1,9 @@
+variable "project_id" { type = string }
+variable "name" { type = string }
+variable "dns_name" { type = string }
+variable "visibility" { type = string }
+variable "description" { type = string }
+variable "network_self_links" { type = list(string) }
+variable "force_destroy" { type = bool }
+variable "enable_dnssec" { type = bool }
+variable "labels" { type = map(string) }

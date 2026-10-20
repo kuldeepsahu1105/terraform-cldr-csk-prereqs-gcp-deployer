@@ -1,0 +1,37 @@
+variable "project_id" { type = string }
+variable "region" { type = string }
+variable "name_prefix" { type = string }
+variable "labels" { type = map(string) }
+variable "create_vpc" { type = bool }
+variable "existing_network" { type = string }
+variable "network_project_id" { type = string }
+variable "routing_mode" { type = string }
+variable "subnets" {
+  type = map(object({
+    region                = optional(string)
+    cidr                  = optional(string)
+    create                = optional(bool, true)
+    existing_self_link    = optional(string)
+    private_google_access = optional(bool, true)
+    secondary_ip_ranges   = optional(map(string), {})
+    enable_flow_logs      = optional(bool, true)
+    flow_logs_sampling    = optional(number, 0.5)
+    flow_logs_metadata    = optional(string, "INCLUDE_ALL_METADATA")
+    purpose               = optional(string)
+    role                  = optional(string)
+  }))
+}
+variable "enable_cloud_nat" { type = bool }
+variable "nat_min_ports_per_vm" { type = number }
+variable "enable_internal_ingress" { type = bool }
+variable "enable_admin_ingress" { type = bool }
+variable "admin_source_cidrs" { type = list(string) }
+variable "admin_ports" { type = list(number) }
+variable "enable_iap_ssh" { type = bool }
+variable "enable_bastion" { type = bool }
+variable "bastion_subnet_key" { type = string }
+variable "bastion_machine_type" { type = string }
+variable "bastion_zone" { type = string }
+variable "bastion_assign_public_ip" { type = bool }
+variable "enable_os_login" { type = bool }
+variable "bastion_ssh_users" { type = set(string) }

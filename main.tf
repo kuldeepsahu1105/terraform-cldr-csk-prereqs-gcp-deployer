@@ -1,0 +1,182 @@
+resource "google_project" "this" {
+  count = var.create_project ? 1 : 0
+
+  project_id          = var.project_id
+  name                = coalesce(var.project_name, var.project_id)
+  billing_account     = var.billing_account
+  org_id              = var.organization_id
+  folder_id           = var.folder_id
+  auto_create_network = false
+  labels              = local.common_labels
+}
+
+resource "google_project_service" "required" {
+  for_each = var.enable_required_apis ? local.required_services : toset([])
+
+  project            = var.project_id
+  service            = each.value
+  disable_on_destroy = false
+
+  depends_on = [google_project.this]
+}
+
+module "network" {
+  source = "./modules/network"
+
+  project_id               = var.project_id
+  region                   = var.region
+  name_prefix              = var.name_prefix
+  labels                   = local.common_labels
+  create_vpc               = var.create_vpc
+  existing_network         = var.existing_network
+  network_project_id       = var.network_project_id
+  routing_mode             = var.routing_mode
+  subnets                  = var.subnets
+  enable_cloud_nat         = var.enable_cloud_nat
+  nat_min_ports_per_vm     = var.nat_min_ports_per_vm
+  enable_internal_ingress  = var.enable_internal_ingress
+  enable_admin_ingress     = var.enable_admin_ingress
+  admin_source_cidrs       = var.admin_source_cidrs
+  admin_ports              = var.admin_ports
+  enable_iap_ssh           = var.enable_iap_ssh
+  enable_bastion           = var.enable_bastion
+  bastion_subnet_key       = var.bastion_subnet_key
+  bastion_machine_type     = var.bastion_machine_type
+  bastion_zone             = coalesce(var.bastion_zone, "${var.region}-b")
+  bastion_assign_public_ip = var.bastion_assign_public_ip
+  enable_os_login          = var.enable_os_login
+  bastion_ssh_users        = var.bastion_ssh_users
+
+  depends_on = [google_project_service.required]
+}
+
+module "identity" {
+  source = "./modules/identity"
+
+  project_id                     = var.project_id
+  name_prefix                    = var.name_prefix
+  create_service_account         = var.create_service_account
+  service_account_id             = var.service_account_id
+  existing_service_account_email = var.existing_service_account_email
+  project_roles                  = var.service_account_project_roles
+  create_service_account_key     = var.create_service_account_key
+  workload_identity_principals   = var.workload_identity_principals
+
+  depends_on = [google_project_service.required]
+}
+
+module "storage" {
+  source = "./modules/storage"
+  count  = var.enable_storage ? 1 : 0
+
+  project_id      = var.project_id
+  region          = var.region
+  name_prefix     = var.name_prefix
+  labels          = local.common_labels
+  bucket_name     = var.storage_bucket_name
+  force_destroy   = var.storage_force_destroy
+  retention_days  = var.storage_retention_days
+  service_account = module.identity.service_account_email
+
+  depends_on = [google_project_service.required]
+}
+
+module "dns" {
+  source   = "./modules/dns"
+  for_each = var.dns_zones
+
+  project_id         = var.project_id
+  name               = "${var.name_prefix}-${each.key}"
+  dns_name           = each.value.dns_name
+  visibility         = each.value.visibility
+  description        = each.value.description
+  network_self_links = length(each.value.network_self_links) > 0 ? each.value.network_self_links : [module.network.network_self_link]
+  force_destroy      = each.value.force_destroy
+  enable_dnssec      = each.value.enable_dnssec
+  labels             = merge(local.common_labels, each.value.labels)
+
+  depends_on = [google_project_service.required]
+}
+
+module "hosted_ccf_registration" {
+  source = "./modules/hosted-ccf-registration"
+  count  = var.enable_hosted_ccf_registration ? 1 : 0
+
+  mode                         = var.ccf_registration_mode
+  base_url                     = var.ccf_base_url
+  domain                       = var.ccf_domain
+  organization                 = var.ccf_organization
+  robot_access_key             = var.ccf_robot_access_key
+  robot_secret_key             = var.ccf_robot_secret_key
+  cloud_credential_name        = var.ccf_cloud_credential_name
+  gcp_project_id               = var.project_id
+  gcp_service_account_email    = module.identity.service_account_email
+  gcp_service_account_key_json = var.ccf_gcp_service_account_key_json
+  gcp_workload_identity        = var.ccf_gcp_workload_identity
+  transport_script             = var.ccf_transport_script
+  api_path                     = var.ccf_api_path
+  payload_template_path        = var.ccf_payload_template_path
+}
+
+check "project_creation_inputs" {
+  assert {
+    condition     = !var.create_project || var.billing_account != null
+    error_message = "billing_account is required when create_project is true."
+  }
+  assert {
+    condition     = !var.create_project || (var.organization_id != null) != (var.folder_id != null)
+    error_message = "Exactly one of organization_id or folder_id is required when creating a project."
+  }
+}
+
+check "network_mode" {
+  assert {
+    condition     = var.create_vpc != (var.existing_network != null)
+    error_message = "Set existing_network only when create_vpc is false."
+  }
+  assert {
+    condition     = !var.enable_bastion || contains(keys(var.subnets), var.bastion_subnet_key)
+    error_message = "bastion_subnet_key must identify a configured subnet."
+  }
+  assert {
+    condition     = !var.enable_admin_ingress || length(var.admin_source_cidrs) > 0
+    error_message = "admin_source_cidrs must be non-empty when enable_admin_ingress is true."
+  }
+}
+
+check "identity_mode" {
+  assert {
+    condition     = var.create_service_account != (var.existing_service_account_email != null)
+    error_message = "Set existing_service_account_email only when create_service_account is false."
+  }
+  assert {
+    condition     = !var.create_service_account_key || var.create_service_account
+    error_message = "create_service_account_key requires create_service_account."
+  }
+}
+
+check "hosted_ccf_inputs" {
+  assert {
+    condition = !var.enable_hosted_ccf_registration || alltrue([
+      var.ccf_base_url != null,
+      var.ccf_domain != null,
+      var.ccf_organization != null,
+      nonsensitive(var.ccf_robot_access_key != null),
+      nonsensitive(var.ccf_robot_secret_key != null),
+      var.ccf_cloud_credential_name != null,
+    ])
+    error_message = "Hosted CCF registration requires base URL, domain, organization, robot credentials, and cloud credential name."
+  }
+  assert {
+    condition     = !var.enable_hosted_ccf_registration || nonsensitive((var.ccf_gcp_service_account_key_json != null) != (var.ccf_gcp_workload_identity != null))
+    error_message = "Hosted CCF registration requires exactly one GCP credential form: service-account key JSON or workload identity."
+  }
+  assert {
+    condition = !var.enable_hosted_ccf_registration || var.ccf_registration_mode != "script" || alltrue([
+      var.ccf_transport_script != null,
+      var.ccf_api_path != null,
+      var.ccf_payload_template_path != null,
+    ])
+    error_message = "Script mode requires transport_script, api_path, and payload_template_path from a verified CCF contract."
+  }
+}

@@ -1,0 +1,17 @@
+formatter: markdown table
+output:
+  file: docs/terraform-reference.md
+  mode: inject
+settings:
+  anchor: true
+  color: false
+  default: true
+  description: true
+  escape: true
+  hide-empty: false
+  indent: 2
+  lockfile: false
+  read-comments: true
+  required: true
+  sensitive: true
+  type: true

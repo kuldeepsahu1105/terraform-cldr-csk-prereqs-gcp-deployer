@@ -1,2 +1,77 @@
-# terraform-cldr-csk-prereqs-gcp-deployer
-Terraform prerequisites deployer for Cloudera CSK on Google Cloud
+# Cloudera CSK/CCF/AWC prerequisites on Google Cloud
+
+Production-oriented Terraform for preparing Google Cloud resources used by the normal **CSK → self-managed CCF → AWC** path and, when an authenticated contract is available, hosted CCF direct AWC onboarding.
+
+The safe default reuses an existing GCP project, creates a custom-mode VPC with private regional subnets, enables Private Google Access and flow logs, provides Cloud NAT egress, creates a least-privilege downstream service account, and exposes no direct administrative ingress. Every optional surface is feature-switched.
+
+## Quick start
+
+```bash
+cp terraform.tfvars.sample terraform.tfvars
+# Edit project_id and review CIDRs, roles, and enabled features.
+terraform init
+terraform plan
+terraform apply
+```
+
+Authentication uses Application Default Credentials or `impersonate_service_account`:
+
+```bash
+gcloud auth application-default login
+gcloud auth application-default set-quota-project MY_PROJECT
+```
+
+For production CI, use Workload Identity Federation and service-account impersonation instead of downloaded user or service-account keys.
+
+## Architecture
+
+- Create or reuse a GCP project.
+- Create or reuse a VPC and any mix of created/reused regional subnets.
+- Optional Cloud Router/Cloud NAT for private egress.
+- Restricted firewall policy, IAP SSH, OS Login, and optional private bastion.
+- Optional regional GCS storage and Cloud DNS public/private zones.
+- Created or reused service account with explicitly configured project roles and optional workload-identity principals.
+- Non-secret `generated/prerequisites.json` and `generated/cost-assumptions.md`.
+- Hosted CCF credential registration is **off by default** and never assumes an undocumented API.
+
+See [the full reference](docs/README-full-reference.md) for security, credential, migration, and feature details.
+
+## Existing network example
+
+```hcl
+create_vpc       = false
+existing_network = "projects/my-net-host/global/networks/shared-vpc"
+network_project_id = "my-net-host"
+
+subnets = {
+  csk = {
+    create             = false
+    existing_self_link = "projects/my-net-host/regions/us-central1/subnetworks/csk"
+  }
+}
+```
+
+The executing identity needs permission to read the reused network and subnets, and appropriate Shared VPC permissions when the network belongs to a host project.
+
+## CCF cloud credential prerequisites
+
+Choose a unique `ccf_cloud_credential_name`, the GCP `project_id`, and the service-account email output by this deployment. Prefer workload identity. If Cloudera's verified integration requires a JSON key, opt in to key creation or supply externally controlled key material, store it only in an approved secret manager, rotate it promptly, and remember that Terraform-managed secret inputs are present in state. Secret values are marked sensitive and are never emitted in normal outputs, generated JSON, or reports.
+
+The default roles are intentionally narrow read/storage roles and may not cover a future verified CCF provisioning contract. Add only documented permissions and scope custom roles to the target project.
+
+## Hosted CCF contract boundary
+
+`enable_hosted_ccf_registration=false` by default. Manual mode validates the required metadata and credential form but makes no network request. Script mode requires an operator-supplied executable, verified API path, and payload template. Secrets are passed only through the child process environment with Terraform command output suppressed. The repository does not guess CCF endpoint, authentication, or payload semantics.
+
+## Development
+
+```bash
+terraform fmt -recursive
+terraform init -backend=false
+terraform validate
+pre-commit run --all-files
+```
+
+<!-- BEGIN_TF_DOCS -->
+Run `terraform-docs .` to refresh the generated input/output reference.
+<!-- END_TF_DOCS -->
