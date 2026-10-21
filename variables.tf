@@ -17,24 +17,40 @@ variable "project_name" {
   description = "Display name used when create_project is true."
   type        = string
   default     = null
+  validation {
+    condition     = var.project_name == null || length(trimspace(var.project_name)) > 0
+    error_message = "project_name must be null or a non-empty string; use literal null to omit it."
+  }
 }
 
 variable "billing_account" {
   description = "Billing account ID required when creating a project."
   type        = string
   default     = null
+  validation {
+    condition     = var.billing_account == null || can(regex("^[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$", var.billing_account))
+    error_message = "billing_account must be null or a valid billing account ID such as 012345-ABCDEF-6789AB."
+  }
 }
 
 variable "organization_id" {
   description = "Organization ID for a newly created project. Mutually exclusive with folder_id."
   type        = string
   default     = null
+  validation {
+    condition     = var.organization_id == null || can(regex("^[1-9][0-9]*$", var.organization_id))
+    error_message = "organization_id must be null or a non-zero numeric GCP organization ID; use literal null to omit it."
+  }
 }
 
 variable "folder_id" {
   description = "Folder ID for a newly created project. Mutually exclusive with organization_id."
   type        = string
   default     = null
+  validation {
+    condition     = var.folder_id == null || can(regex("^[1-9][0-9]*$", var.folder_id))
+    error_message = "folder_id must be null or a non-zero numeric GCP folder ID; use literal null to omit it."
+  }
 }
 
 variable "region" {
@@ -74,6 +90,10 @@ variable "impersonate_service_account" {
   description = "Optional service account email Terraform should impersonate."
   type        = string
   default     = null
+  validation {
+    condition     = var.impersonate_service_account == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.impersonate_service_account))
+    error_message = "impersonate_service_account must be null or a valid service-account email; use literal null to omit it."
+  }
 }
 
 variable "enable_required_apis" {
@@ -92,12 +112,20 @@ variable "existing_network" {
   description = "Existing VPC self-link or name when create_vpc is false."
   type        = string
   default     = null
+  validation {
+    condition     = var.existing_network == null || length(trimspace(var.existing_network)) > 0
+    error_message = "existing_network must be null or a non-empty network name/self-link; use literal null to omit it."
+  }
 }
 
 variable "network_project_id" {
   description = "Project that owns the VPC, subnets, routers, NAT, and firewall rules. Defaults to project_id or is inferred from an existing network self-link."
   type        = string
   default     = null
+  validation {
+    condition     = var.network_project_id == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.network_project_id))
+    error_message = "network_project_id must be null or a valid GCP project ID; use literal null to omit it."
+  }
 }
 
 variable "routing_mode" {
@@ -275,6 +303,10 @@ variable "existing_service_account_email" {
   description = "Existing service account email when create_service_account is false."
   type        = string
   default     = null
+  validation {
+    condition     = var.existing_service_account_email == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.existing_service_account_email))
+    error_message = "existing_service_account_email must be null or a valid service-account email; use literal null to omit it."
+  }
 }
 
 variable "service_account_project_roles" {
@@ -411,18 +443,30 @@ variable "ccf_base_url" {
   description = "Hosted CCF base URL."
   type        = string
   default     = null
+  validation {
+    condition     = var.ccf_base_url == null || can(regex("^https://[^[:space:]]+$", var.ccf_base_url))
+    error_message = "ccf_base_url must be null or a non-empty HTTPS URL; use literal null to omit it."
+  }
 }
 
 variable "ccf_domain" {
   description = "Hosted CCF domain."
   type        = string
   default     = null
+  validation {
+    condition     = var.ccf_domain == null || length(trimspace(var.ccf_domain)) > 0
+    error_message = "ccf_domain must be null or non-empty; use literal null to omit it."
+  }
 }
 
 variable "ccf_organization" {
   description = "Hosted CCF organization."
   type        = string
   default     = null
+  validation {
+    condition     = var.ccf_organization == null || length(trimspace(var.ccf_organization)) > 0
+    error_message = "ccf_organization must be null or non-empty; use literal null to omit it."
+  }
 }
 
 variable "ccf_robot_access_key" {
@@ -430,6 +474,10 @@ variable "ccf_robot_access_key" {
   type        = string
   sensitive   = true
   default     = null
+  validation {
+    condition     = var.ccf_robot_access_key == null || length(trimspace(var.ccf_robot_access_key)) > 0
+    error_message = "ccf_robot_access_key must be null or non-empty; use literal null to omit it."
+  }
 }
 
 variable "ccf_robot_secret_key" {
@@ -437,12 +485,20 @@ variable "ccf_robot_secret_key" {
   type        = string
   sensitive   = true
   default     = null
+  validation {
+    condition     = var.ccf_robot_secret_key == null || length(trimspace(var.ccf_robot_secret_key)) > 0
+    error_message = "ccf_robot_secret_key must be null or non-empty; use literal null to omit it."
+  }
 }
 
 variable "ccf_cloud_credential_name" {
   description = "Name assigned to the hosted CCF GCP cloud credential."
   type        = string
   default     = null
+  validation {
+    condition     = var.ccf_cloud_credential_name == null || length(trimspace(var.ccf_cloud_credential_name)) > 0
+    error_message = "ccf_cloud_credential_name must be null or non-empty; use literal null to omit it."
+  }
 }
 
 variable "ccf_gcp_service_account_key_json" {
@@ -450,6 +506,10 @@ variable "ccf_gcp_service_account_key_json" {
   type        = string
   sensitive   = true
   default     = null
+  validation {
+    condition     = var.ccf_gcp_service_account_key_json == null || can(jsondecode(var.ccf_gcp_service_account_key_json))
+    error_message = "ccf_gcp_service_account_key_json must be null or valid non-empty JSON; use literal null to omit it."
+  }
 }
 
 variable "ccf_gcp_workload_identity" {
@@ -469,16 +529,28 @@ variable "ccf_transport_script" {
   description = "Absolute or module-relative path to an externally supplied executable implementing the verified CCF API contract."
   type        = string
   default     = null
+  validation {
+    condition     = var.ccf_transport_script == null || length(trimspace(var.ccf_transport_script)) > 0
+    error_message = "ccf_transport_script must be null or non-empty; use literal null to omit it."
+  }
 }
 
 variable "ccf_api_path" {
   description = "Verified CCF credential API path passed to the external transport."
   type        = string
   default     = null
+  validation {
+    condition     = var.ccf_api_path == null || startswith(var.ccf_api_path, "/")
+    error_message = "ccf_api_path must be null or an absolute API path beginning with /; use literal null to omit it."
+  }
 }
 
 variable "ccf_payload_template_path" {
   description = "Path to an externally maintained payload template matching the verified CCF contract."
   type        = string
   default     = null
+  validation {
+    condition     = var.ccf_payload_template_path == null || length(trimspace(var.ccf_payload_template_path)) > 0
+    error_message = "ccf_payload_template_path must be null or non-empty; use literal null to omit it."
+  }
 }

@@ -234,3 +234,23 @@ run "existing_network" {
     error_message = "Existing-subnet mode must retain internal firewall connectivity."
   }
 }
+
+run "reject_empty_optional_ids" {
+  command = plan
+
+  variables {
+    project_id                     = "example-csk-project"
+    organization_id                = ""
+    folder_id                      = ""
+    existing_service_account_email = ""
+    ccf_cloud_credential_name      = ""
+    write_artifacts                = false
+  }
+
+  expect_failures = [
+    var.organization_id,
+    var.folder_id,
+    var.existing_service_account_email,
+    var.ccf_cloud_credential_name,
+  ]
+}

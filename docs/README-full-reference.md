@@ -10,6 +10,8 @@ Default patterns match the README naming table. Subnet and DNS logical keys must
 
 Set `create_project=false` to reuse `project_id` (default). Set it true only with `billing_account` and exactly one of `organization_id` or `folder_id`. Project creation disables the insecure default network. Selected Google APIs are enabled unless `enable_required_apis=false`; disabling API management means an administrator must enable Compute Engine, IAM, Service Usage, and any selected DNS or Storage APIs.
 
+All optional IDs and credential inputs use literal `null` as the omission value. Empty strings are invalid and fail variable validation; in `.tfvars`, write `organization_id = null`, never `organization_id = ""`.
+
 The Terraform caller typically needs project creation/billing linkage permissions or, for reuse, service usage, Compute, IAM, Storage, and DNS permissions corresponding to selected features. Prefer a dedicated CI identity and remote state with encryption, versioning, restricted IAM, and state locking.
 
 ## Networking

@@ -7,6 +7,10 @@ prefix = "cldr-csk"
 # Safe default: reuse an existing project. To create one, set create_project=true,
 # provide billing_account, and exactly one of organization_id or folder_id.
 create_project = false
+project_name   = null
+billing_account = null
+organization_id = null
+folder_id       = null
 
 create_vpc = true
 subnets = {
@@ -24,6 +28,7 @@ enable_admin_ingress = false
 enable_bastion      = false
 
 create_service_account = true
+existing_service_account_email = null
 # Optional override; otherwise derives from prefix with deterministic
 # hash truncation only if the GCP 30-character account ID limit requires it.
 # service_account_id = "custom-csk-deployer"
@@ -53,3 +58,14 @@ dns_zones = {
 # Hosted CCF registration remains off until Cloudera supplies a verified API contract.
 enable_hosted_ccf_registration = false
 ccf_registration_mode          = "manual"
+ccf_base_url                    = null
+ccf_domain                      = null
+ccf_organization                = null
+ccf_robot_access_key            = null
+ccf_robot_secret_key            = null
+ccf_cloud_credential_name       = null
+ccf_gcp_service_account_key_json = null
+ccf_gcp_workload_identity        = null
+ccf_transport_script             = null
+ccf_api_path                     = null
+ccf_payload_template_path        = null
