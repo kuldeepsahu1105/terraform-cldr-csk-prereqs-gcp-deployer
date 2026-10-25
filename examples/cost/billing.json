@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "source": "SYNTHETIC BigQuery standard billing export snapshot - NOT an invoice",
+  "retrieved_at": "2026-02-02T00:00:00Z",
+  "coverage_period": {"start": "2026-01-01T00:00:00Z", "end": "2026-02-01T00:00:00Z"},
+  "scope": {"project_ids": ["example-project"], "labels": {}},
+  "complete": true,
+  "rows": [
+    {
+      "billing_account_id": "SYNTHETIC",
+      "project": {"id": "example-project"},
+      "sku": {"id": "CPU", "description": "Synthetic CPU"},
+      "usage_start_time": "2026-01-10T00:00:00Z",
+      "usage_end_time": "2026-01-10T01:00:00Z",
+      "export_time": "2026-01-11T00:00:00Z",
+      "labels": [{"key": "deployment", "value": "example-only"}],
+      "cost": "5.10",
+      "currency": "USD",
+      "credits": [{"id": "synthetic-credit", "type": "PROMOTION", "amount": "-1.10"}],
+      "cost_type": "regular",
+      "invoice": {"month": "202601"}
+    },
+    {
+      "billing_account_id": "SYNTHETIC",
+      "project": {"id": "example-project"},
+      "sku": {"id": "CPU", "description": "Synthetic adjustment"},
+      "usage_start_time": "2026-01-10T00:00:00Z",
+      "usage_end_time": "2026-01-10T01:00:00Z",
+      "export_time": "2026-02-01T00:00:00Z",
+      "labels": [{"key": "deployment", "value": "example-only"}],
+      "cost": "-0.25",
+      "currency": "USD",
+      "credits": [],
+      "cost_type": "adjustment",
+      "invoice": {"month": "202602"}
+    }
+  ]
+}

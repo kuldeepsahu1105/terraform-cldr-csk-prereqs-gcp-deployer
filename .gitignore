@@ -10,6 +10,9 @@ generated/
 *-gcp-credentials.json
 *-csk-prerequisites.json
 *-cost-assumptions.md
+cost-inputs/
+__pycache__/
+*.pyc
 .DS_Store
 .env
 *.pem

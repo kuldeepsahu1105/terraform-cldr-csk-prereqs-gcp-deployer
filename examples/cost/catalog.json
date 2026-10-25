@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "source": "SYNTHETIC Catalog API-shaped fixture - NOT Google prices",
+  "retrieved_at": "2026-02-02T00:00:00Z",
+  "skus": [
+    {
+      "name": "services/SYNTHETIC/skus/CPU",
+      "skuId": "CPU",
+      "description": "Synthetic CPU test rate",
+      "serviceRegions": ["us-central1"],
+      "pricingInfo": [
+        {
+          "effectiveTime": "2026-01-01T00:00:00Z",
+          "pricingExpression": {
+            "usageUnit": "h",
+            "baseUnit": "s",
+            "baseUnitConversionFactor": "3600",
+            "displayQuantity": 1000,
+            "tieredRates": [
+              {"startUsageAmount": "0", "unitPrice": {"currencyCode": "USD", "units": "0", "nanos": 100000000}}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "services/SYNTHETIC/skus/DISK",
+      "skuId": "DISK",
+      "description": "Synthetic provisioned disk test rate",
+      "serviceRegions": ["us-central1"],
+      "pricingInfo": [
+        {
+          "effectiveTime": "2026-01-01T00:00:00Z",
+          "pricingExpression": {
+            "usageUnit": "GiBy.mo",
+            "baseUnit": "By.s",
+            "baseUnitConversionFactor": "2879658438242304",
+            "displayQuantity": 1,
+            "tieredRates": [
+              {"startUsageAmount": "0", "unitPrice": {"currencyCode": "USD", "units": "0", "nanos": 200000000}}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

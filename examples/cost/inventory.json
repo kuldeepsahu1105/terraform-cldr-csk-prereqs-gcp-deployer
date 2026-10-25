@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "source": "SYNTHETIC FIXTURE - not a deployed environment",
+  "retrieved_at": "2026-02-02T00:00:00Z",
+  "basis": "planned",
+  "resources": [
+    {
+      "id": "gcp/example-project/us-central1/google_compute_instance/bastion",
+      "project_id": "example-project",
+      "region": "us-central1",
+      "kind": "google_compute_instance",
+      "count": "1",
+      "specs": {
+        "role": "bastion",
+        "machine_type": "synthetic-2-vcpu",
+        "vcpu": "2",
+        "ram_gib": null,
+        "disk_type": "pd-balanced",
+        "disk_gib": "20",
+        "disk_iops": null,
+        "disk_throughput_mibps": null
+      },
+      "components": [
+        {"id": "compute_cpu", "quantity": "1", "unit": "instance", "details": {"machine_type": "synthetic-2-vcpu"}},
+        {"id": "boot_disk", "quantity": "20", "unit": "GiBy", "details": {"disk_type": "pd-balanced"}},
+        {"id": "compute_memory", "quantity": null, "unit": "GiBy"},
+        {"id": "egress", "quantity": null, "unit": "GiBy"}
+      ]
+    }
+  ]
+}

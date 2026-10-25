@@ -7,6 +7,9 @@ on:
       - "**/*.tftest.hcl"
       - "**/*.tfvars.sample"
       - "scripts/**"
+      - "tests/test_cost_*.py"
+      - "examples/cost/**"
+      - "Makefile"
       - ".github/workflows/terraform.yml"
   push:
     branches: [main]
@@ -22,6 +25,11 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.9.8
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Offline cost report regressions
+        run: make test-cost
       - name: Format
         run: terraform fmt -check -recursive
       - name: Initialize without backend

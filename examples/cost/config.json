@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "deployment": "example-only",
+  "currency": "USD",
+  "estimate_hours": "10",
+  "estimate_calendar_month": "2026-01",
+  "price_at": "2026-01-31T00:00:00Z",
+  "actual_period": {
+    "start": "2026-01-01T00:00:00Z",
+    "end": "2026-02-01T00:00:00Z"
+  },
+  "actual_scope": {
+    "project_ids": ["example-project"],
+    "labels": {"deployment": "example-only"}
+  },
+  "meters": [
+    {
+      "id": "bastion-cpu",
+      "resource_id": "gcp/example-project/us-central1/google_compute_instance/bastion",
+      "component": "compute_cpu",
+      "sku": "services/SYNTHETIC/skus/CPU",
+      "input_unit": "h",
+      "units_per_quantity": "2",
+      "time_basis": "hour",
+      "assumption": "SYNTHETIC: 2 vCPU per instance; 10 running hours; memory intentionally outside this demonstration"
+    },
+    {
+      "id": "bastion-disk",
+      "resource_id": "gcp/example-project/us-central1/google_compute_instance/bastion",
+      "component": "boot_disk",
+      "sku": "services/SYNTHETIC/skus/DISK",
+      "input_unit": "GiBy.mo",
+      "units_per_quantity": "1",
+      "time_basis": "period",
+      "assumption": "SYNTHETIC: 20 GiB provisioned for one full pricing month; independent of VM runtime"
+    }
+  ]
+}

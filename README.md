@@ -83,6 +83,20 @@ Do not proceed on errors or failed-check warnings. `plan` contacts GCP but does 
 
 See [the full reference](docs/README-full-reference.md) for per-workflow input checklists, source/generated file boundaries, security, credentials, and feature details. The [Terraform input/output reference](docs/terraform-reference.md) is generated from the module definitions.
 
+## Optional infrastructure cost reports
+
+`make cost-report` generates separate tabular TXT/JSON/CSV **provider-priced
+ESTIMATES** and **BILLED** usage-period costs from offline inventory, GCP Catalog
+API, and billing export snapshots. Missing prices/usage/billing remain
+unavailable, with priced subtotals, scope, freshness, and coverage; estimates
+are never added to actuals. It does not run during Terraform apply/destroy or
+replace the existing qualitative cost-assumptions artifact.
+
+See [cost reporting](docs/cost-reporting.md) for exact editable input paths,
+SKU/unit/tier semantics, billing snapshot requirements, safe commands, and
+limitations. `make cost-example` uses explicitly synthetic fixtures only;
+`make test-cost` runs the offline regressions without cloud access.
+
 ## Existing network example
 
 ```hcl
