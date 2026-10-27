@@ -104,7 +104,7 @@ The executing identity needs permission to read the reused network and subnets, 
 
 Choose a unique `ccf_cloud_credential_name`, the GCP `project_id`, and the service-account email output by this deployment. Operational defaults generate a JSON key and local bundle. Transfer it immediately through an approved secret channel, then rotate/revoke and securely delete it. Terraform-managed key material remains in state. Secret values are marked sensitive and are never emitted in normal outputs, non-secret generated JSON, or reports.
 
-Default project roles are empty because no authoritative public CCF GCP role matrix is available. Generated credentials have no project resource permissions until `service_account_project_roles` is explicitly configured from authenticated Cloudera product/partner documentation. Optional storage grants only bucket-scoped object access.
+Default project roles are empty because no authoritative public CCF GCP role matrix is available. Generated credentials have no project resource permissions until `service_account_project_roles` is explicitly configured from authenticated Cloudera product/partner documentation. Optional storage grants `roles/storage.objectAdmin` only on the created bucket. Google defines that predefined role to include `storage.multipartUploads.create`, `storage.multipartUploads.abort`, `storage.multipartUploads.list`, and `storage.multipartUploads.listParts`; `storage.multipartUploads.list` is the GCS equivalent of AWS `s3:ListBucketMultipartUploads`. The bucket binding does not grant project-wide bucket administration.
 
 ### Local credential bundle (operational default)
 

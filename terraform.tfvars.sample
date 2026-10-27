@@ -46,6 +46,9 @@ write_local_credential_bundle   = true
 # Recommended production security posture: set both flags false and configure
 # workload_identity_principals for keyless WIF/service-account impersonation.
 
+# When enabled, the downstream identity receives roles/storage.objectAdmin only
+# on the created bucket. The role includes storage.multipartUploads.list, the
+# GCS equivalent of AWS s3:ListBucketMultipartUploads.
 enable_storage = false
 
 dns_zones = {
