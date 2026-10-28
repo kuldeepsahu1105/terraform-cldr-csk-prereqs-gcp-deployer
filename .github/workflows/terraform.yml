@@ -6,7 +6,9 @@ on:
       - "**/*.tf"
       - "**/*.tftest.hcl"
       - "**/*.tfvars.sample"
+      - "dashboards/**"
       - "scripts/**"
+      - "Makefile"
       - ".github/workflows/terraform.yml"
   push:
     branches: [main]
@@ -28,6 +30,8 @@ jobs:
         run: terraform init -backend=false
       - name: Validate
         run: terraform validate
+      - name: Validate Grafana dashboards
+        run: make dashboard-test
       - name: Test
         run: terraform test
       - name: Reject committed credential artifacts

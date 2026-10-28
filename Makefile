@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 
-.PHONY: init fmt fmt-check validate test safety plan docs clean
+.PHONY: init fmt fmt-check validate dashboard-test test safety plan docs clean
 
 init:
 	terraform init -backend=false
@@ -14,7 +14,10 @@ fmt-check:
 validate: init fmt-check
 	terraform validate
 
-test: init
+dashboard-test:
+	python3 scripts/validate-grafana-dashboards.py
+
+test: init dashboard-test
 	terraform test
 
 safety:
