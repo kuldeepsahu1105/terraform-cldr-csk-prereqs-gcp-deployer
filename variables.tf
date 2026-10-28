@@ -22,7 +22,7 @@ variable "project_name" {
   type        = string
   default     = null
   validation {
-    condition     = var.project_name == null || length(trimspace(var.project_name)) > 0
+    condition     = var.project_name == null ? true : length(trimspace(var.project_name)) > 0
     error_message = "project_name must be null or a non-empty string; use literal null to omit it."
   }
 }
@@ -32,7 +32,7 @@ variable "billing_account" {
   type        = string
   default     = null
   validation {
-    condition     = var.billing_account == null || can(regex("^[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$", var.billing_account))
+    condition     = var.billing_account == null ? true : can(regex("^[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$", var.billing_account))
     error_message = "billing_account must be null or a valid billing account ID such as 012345-ABCDEF-6789AB."
   }
 }
@@ -42,7 +42,7 @@ variable "organization_id" {
   type        = string
   default     = null
   validation {
-    condition     = var.organization_id == null || can(regex("^[1-9][0-9]*$", var.organization_id))
+    condition     = var.organization_id == null ? true : can(regex("^[1-9][0-9]*$", var.organization_id))
     error_message = "organization_id must be null or a non-zero numeric GCP organization ID; use literal null to omit it."
   }
 }
@@ -52,7 +52,7 @@ variable "folder_id" {
   type        = string
   default     = null
   validation {
-    condition     = var.folder_id == null || can(regex("^[1-9][0-9]*$", var.folder_id))
+    condition     = var.folder_id == null ? true : can(regex("^[1-9][0-9]*$", var.folder_id))
     error_message = "folder_id must be null or a non-zero numeric GCP folder ID; use literal null to omit it."
   }
 }
@@ -95,7 +95,7 @@ variable "impersonate_service_account" {
   type        = string
   default     = null
   validation {
-    condition     = var.impersonate_service_account == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.impersonate_service_account))
+    condition     = var.impersonate_service_account == null ? true : can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.impersonate_service_account))
     error_message = "impersonate_service_account must be null or a valid service-account email; use literal null to omit it."
   }
 }
@@ -121,7 +121,7 @@ variable "existing_network" {
   type        = string
   default     = null
   validation {
-    condition     = var.existing_network == null || length(trimspace(var.existing_network)) > 0
+    condition     = var.existing_network == null ? true : length(trimspace(var.existing_network)) > 0
     error_message = "existing_network must be null or a non-empty network name/self-link; use literal null to omit it."
   }
 }
@@ -131,7 +131,7 @@ variable "network_project_id" {
   type        = string
   default     = null
   validation {
-    condition     = var.network_project_id == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.network_project_id))
+    condition     = var.network_project_id == null ? true : can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.network_project_id))
     error_message = "network_project_id must be null or a valid GCP project ID; use literal null to omit it."
   }
 }
@@ -310,7 +310,7 @@ variable "service_account_id" {
   type        = string
   default     = null
   validation {
-    condition     = var.service_account_id == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.service_account_id))
+    condition     = var.service_account_id == null ? true : can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.service_account_id))
     error_message = "service_account_id must satisfy GCP service account ID syntax."
   }
 }
@@ -320,7 +320,7 @@ variable "existing_service_account_email" {
   type        = string
   default     = null
   validation {
-    condition     = var.existing_service_account_email == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.existing_service_account_email))
+    condition     = var.existing_service_account_email == null ? true : can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.existing_service_account_email))
     error_message = "existing_service_account_email must be null or a valid service-account email; use literal null to omit it."
   }
 }
@@ -366,10 +366,7 @@ variable "storage_bucket_name" {
   type        = string
   default     = null
   validation {
-    condition = (
-      var.storage_bucket_name == null ||
-      can(regex("^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$", var.storage_bucket_name))
-    )
+    condition     = var.storage_bucket_name == null ? true : can(regex("^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$", var.storage_bucket_name))
     error_message = "storage_bucket_name must be a valid 3-63 character GCS bucket name."
   }
 }
@@ -385,7 +382,7 @@ variable "storage_retention_days" {
   type        = number
   default     = null
   validation {
-    condition     = var.storage_retention_days == null || var.storage_retention_days >= 1
+    condition     = var.storage_retention_days == null ? true : var.storage_retention_days >= 1
     error_message = "storage_retention_days must be null or at least 1."
   }
 }
@@ -439,10 +436,7 @@ variable "credential_bundle_filename" {
   type        = string
   default     = null
   validation {
-    condition = (
-      var.credential_bundle_filename == null ||
-      can(regex("^[A-Za-z0-9][A-Za-z0-9._-]*\\.json$", var.credential_bundle_filename))
-    )
+    condition     = var.credential_bundle_filename == null ? true : can(regex("^[A-Za-z0-9][A-Za-z0-9._-]*\\.json$", var.credential_bundle_filename))
     error_message = "credential_bundle_filename must be a basename ending in .json; directory traversal is not allowed."
   }
 }
@@ -472,7 +466,7 @@ variable "ccf_base_url" {
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_base_url == null || can(regex("^https://[^[:space:]]+$", var.ccf_base_url))
+    condition     = var.ccf_base_url == null ? true : can(regex("^https://[^[:space:]]+$", var.ccf_base_url))
     error_message = "ccf_base_url must be null or a non-empty HTTPS URL; use literal null to omit it."
   }
 }
@@ -482,7 +476,7 @@ variable "ccf_domain" {
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_domain == null || length(trimspace(var.ccf_domain)) > 0
+    condition     = var.ccf_domain == null ? true : length(trimspace(var.ccf_domain)) > 0
     error_message = "ccf_domain must be null or non-empty; use literal null to omit it."
   }
 }
@@ -492,7 +486,7 @@ variable "ccf_organization" {
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_organization == null || length(trimspace(var.ccf_organization)) > 0
+    condition     = var.ccf_organization == null ? true : length(trimspace(var.ccf_organization)) > 0
     error_message = "ccf_organization must be null or non-empty; use literal null to omit it."
   }
 }
@@ -503,7 +497,7 @@ variable "ccf_robot_access_key" {
   sensitive   = true
   default     = null
   validation {
-    condition     = var.ccf_robot_access_key == null || length(trimspace(var.ccf_robot_access_key)) > 0
+    condition     = var.ccf_robot_access_key == null ? true : length(trimspace(var.ccf_robot_access_key)) > 0
     error_message = "ccf_robot_access_key must be null or non-empty; use literal null to omit it."
   }
 }
@@ -514,7 +508,7 @@ variable "ccf_robot_secret_key" {
   sensitive   = true
   default     = null
   validation {
-    condition     = var.ccf_robot_secret_key == null || length(trimspace(var.ccf_robot_secret_key)) > 0
+    condition     = var.ccf_robot_secret_key == null ? true : length(trimspace(var.ccf_robot_secret_key)) > 0
     error_message = "ccf_robot_secret_key must be null or non-empty; use literal null to omit it."
   }
 }
@@ -524,7 +518,7 @@ variable "ccf_cloud_credential_name" {
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_cloud_credential_name == null || length(trimspace(var.ccf_cloud_credential_name)) > 0
+    condition     = var.ccf_cloud_credential_name == null ? true : length(trimspace(var.ccf_cloud_credential_name)) > 0
     error_message = "ccf_cloud_credential_name must be null or non-empty; use literal null to omit it."
   }
 }
@@ -535,7 +529,7 @@ variable "ccf_gcp_service_account_key_json" {
   sensitive   = true
   default     = null
   validation {
-    condition     = var.ccf_gcp_service_account_key_json == null || can(jsondecode(var.ccf_gcp_service_account_key_json))
+    condition     = var.ccf_gcp_service_account_key_json == null ? true : can(jsondecode(var.ccf_gcp_service_account_key_json))
     error_message = "ccf_gcp_service_account_key_json must be null or valid non-empty JSON; use literal null to omit it."
   }
 }
@@ -558,7 +552,7 @@ variable "ccf_transport_script" {
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_transport_script == null || length(trimspace(var.ccf_transport_script)) > 0
+    condition     = var.ccf_transport_script == null ? true : length(trimspace(var.ccf_transport_script)) > 0
     error_message = "ccf_transport_script must be null or non-empty; use literal null to omit it."
   }
 }
@@ -568,7 +562,7 @@ variable "ccf_api_path" {
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_api_path == null || startswith(var.ccf_api_path, "/")
+    condition     = var.ccf_api_path == null ? true : startswith(var.ccf_api_path, "/")
     error_message = "ccf_api_path must be null or an absolute API path beginning with /; use literal null to omit it."
   }
 }
@@ -578,7 +572,7 @@ variable "ccf_payload_template_path" {
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_payload_template_path == null || length(trimspace(var.ccf_payload_template_path)) > 0
+    condition     = var.ccf_payload_template_path == null ? true : length(trimspace(var.ccf_payload_template_path)) > 0
     error_message = "ccf_payload_template_path must be null or non-empty; use literal null to omit it."
   }
 }
