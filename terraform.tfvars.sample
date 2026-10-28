@@ -1,18 +1,63 @@
+## =============================================================================
+## REQUIRED: DEPLOYMENT IDENTITY AND LOCATION
+## =============================================================================
+
+### UPDATE: Set this to the GCP project that Terraform should create or reuse.
 project_id = "my-cloudera-platform"
-region     = "us-central1"
-# Single deployment identity. All default resource names, labels, and generated
-# artifact filenames derive from this validated prefix.
+
+### UPDATE: Select the primary region for subnets, NAT, storage, and bastion.
+region = "us-central1"
+
+### UPDATE: Choose one stable deployment prefix.
+### It drives default resource names, labels, and generated artifact filenames.
 prefix = "cldr-csk"
 
-# Safe default: reuse an existing project. To create one, set create_project=true,
-# provide billing_account, and exactly one of organization_id or folder_id.
-create_project = false
-project_name   = null
+
+## =============================================================================
+## OPTIONAL: PROJECT CREATION
+## =============================================================================
+
+### DEFAULT: false reuses project_id. No other values in this section are needed.
+### TO CREATE A PROJECT:
+### 1. Set create_project = true.
+### 2. Set billing_account.
+### 3. Set exactly one of organization_id or folder_id.
+### 4. Optionally set project_name; leave null to use project_id.
+create_project  = false
+project_name    = null
 billing_account = null
 organization_id = null
 folder_id       = null
 
-create_vpc = true
+### OPTIONAL: Set only when Terraform should impersonate another service account.
+### Leave null when using the active Application Default Credentials directly.
+impersonate_service_account = null
+
+### DEFAULT: true enables APIs required by the selected features.
+### Set false only when API lifecycle is managed outside this deployment.
+enable_required_apis = true
+
+
+## =============================================================================
+## NETWORK
+## =============================================================================
+
+### DEFAULT: true creates a custom-mode VPC named <prefix>-vpc.
+### TO REUSE A VPC: set create_vpc = false and set existing_network.
+create_vpc       = true
+existing_network = null
+
+### OPTIONAL: Set for Shared VPC when the network belongs to another project.
+### Leave null to use project_id or infer the project from a network self-link.
+network_project_id = null
+
+### DEFAULT: REGIONAL. Change to GLOBAL only when global dynamic routing is required.
+routing_mode = "REGIONAL"
+
+### UPDATE: Review CIDRs before apply.
+### TO CREATE A SUBNET: keep create=true (implicit) and set cidr.
+### TO REUSE A SUBNET: set create=false, remove cidr, and set the full
+### projects/.../regions/.../subnetworks/... existing_self_link.
 subnets = {
   csk = {
     cidr = "10.40.0.0/20"
@@ -22,53 +67,154 @@ subnets = {
   }
 }
 
-enable_cloud_nat    = true
-enable_iap_ssh      = true
-enable_admin_ingress = false
-enable_bastion      = false
+### DEFAULT: true creates one Cloud Router/NAT per configured subnet region.
+### Set false only when private egress is provided by another network path.
+enable_cloud_nat = true
 
-create_service_account = true
+### OPTIONAL: Keep 64 unless NAT port allocation sizing requires adjustment.
+### Value must be a power of two between 32 and 65536.
+nat_min_ports_per_vm = 64
+
+### DEFAULT: true permits traffic between configured subnet CIDRs.
+enable_internal_ingress = true
+
+
+## =============================================================================
+## ADMINISTRATIVE ACCESS AND BASTION
+## =============================================================================
+
+### DEFAULT: IAP SSH is enabled; direct internet/admin CIDR ingress is disabled.
+enable_iap_ssh       = true
+enable_admin_ingress = false
+
+### REQUIRED ONLY WHEN enable_admin_ingress=true.
+### Add restricted trusted CIDRs. 0.0.0.0/0 is rejected.
+admin_source_cidrs = []
+admin_ports        = [22]
+
+### DEFAULT: no bastion VM is created.
+### TO CREATE ONE: set enable_bastion=true, verify bastion_subnet_key, and add
+### IAM members to bastion_ssh_users when OS Login/IAP access is required.
+enable_bastion            = false
+bastion_subnet_key        = "services"
+bastion_machine_type      = "e2-small"
+bastion_zone              = null
+bastion_assign_public_ip  = false
+enable_os_login           = true
+bastion_ssh_users         = []
+
+
+## =============================================================================
+## DOWNSTREAM SERVICE ACCOUNT AND CREDENTIAL HANDOFF
+## =============================================================================
+
+### OPERATIONAL DEFAULT: create the downstream service account.
+### TO REUSE AN EXISTING ACCOUNT:
+### 1. Set create_service_account=false.
+### 2. Set existing_service_account_email.
+### 3. Set create_service_account_key=false.
+### 4. Set write_local_credential_bundle=false.
+create_service_account         = true
 existing_service_account_email = null
-# Optional override; otherwise derives from prefix with deterministic
-# hash truncation only if the GCP 30-character account ID limit requires it.
+
+### OPTIONAL: Uncomment to override the prefix-derived service-account ID.
 # service_account_id = "custom-csk-deployer"
-# No authoritative public CCF GCP role matrix is available. Add only roles from
-# your authenticated Cloudera contract; this identity has no resource permissions
-# until configured (except optional bucket-scoped access when storage is enabled).
+
+### UPDATE WHEN AUTHORIZED: Add only roles from authenticated Cloudera guidance.
+### Empty means the generated identity has no project-level resource permissions.
 service_account_project_roles = []
 
-# Operational parity defaults: generate a JSON key and write it to a local
-# mode-0600 bundle. The file is gitignored but remains in Terraform state and
-# requires immediate secure transfer, rotation/revocation, and deletion.
-create_service_account_key      = true
-write_local_credential_bundle   = true
+### OPERATIONAL DEFAULT: create a JSON key and write a mode-0600 local bundle at
+### generated/<prefix>-gcp-credentials.json.
+### RECOMMENDED PRODUCTION WIF/NO-KEY POSTURE:
+### 1. Set both flags false.
+### 2. Populate workload_identity_principals.
+### 3. Configure the matching workload identity pool/provider outside this module.
+create_service_account_key    = true
+write_local_credential_bundle = true
 
-# Recommended production security posture: set both flags false and configure
-# workload_identity_principals for keyless WIF/service-account impersonation.
+### REQUIRED ONLY FOR WIF: Add principal:// or principalSet:// members.
+workload_identity_principals = []
 
-# When enabled, the downstream identity receives roles/storage.objectAdmin only
-# on the created bucket. The role includes storage.multipartUploads.list, the
-# GCS equivalent of AWS s3:ListBucketMultipartUploads.
-enable_storage = false
+### OPTIONAL: Leave null for <prefix>-gcp-credentials.json.
+### Set only to override the filename; provide a basename ending in .json.
+credential_bundle_filename = null
 
+## =============================================================================
+## OPTIONAL STORAGE
+## =============================================================================
+
+### DEFAULT: false creates no bucket.
+### TO CREATE STORAGE: set enable_storage=true and optionally update the values below.
+### The downstream identity receives roles/storage.objectAdmin only on the
+### created bucket, including storage.multipartUploads.list/listParts.
+enable_storage        = false
+storage_bucket_name   = null
+storage_force_destroy = false
+storage_retention_days = null
+
+### storage_bucket_name=null derives <project-id>-<prefix>-artifacts.
+### storage_retention_days=null applies no retention lock.
+### Keep storage_force_destroy=false for production.
+
+
+## =============================================================================
+## OPTIONAL CLOUD DNS
+## =============================================================================
+
+### DEFAULT: {} creates no managed zones.
+### TO CREATE A ZONE: uncomment an example and update dns_name.
 dns_zones = {
   # private = {
   #   dns_name   = "csk.internal."
   #   visibility = "private"
   # }
+
+  # public = {
+  #   dns_name      = "csk.example.com."
+  #   visibility    = "public"
+  #   enable_dnssec = true
+  # }
 }
 
-# Hosted CCF registration remains off until Cloudera supplies a verified API contract.
+
+## =============================================================================
+## GENERATED ARTIFACTS
+## =============================================================================
+
+### DEFAULT: write non-secret prerequisite and cost files under generated/.
+### Set write_artifacts=false when another process owns artifact generation.
+write_artifacts    = true
+artifacts_directory = "generated"
+
+
+## =============================================================================
+## OPTIONAL HOSTED CCF REGISTRATION HANDOFF
+## =============================================================================
+
+### DEFAULT: disabled. Keep disabled until Cloudera provides a verified API contract.
 enable_hosted_ccf_registration = false
 ccf_registration_mode          = "manual"
-ccf_base_url                    = null
-ccf_domain                      = null
-ccf_organization                = null
-ccf_robot_access_key            = null
-ccf_robot_secret_key            = null
-ccf_cloud_credential_name       = null
+
+### REQUIRED ONLY WHEN enable_hosted_ccf_registration=true.
+### Replace null with real values. Never use empty strings.
+ccf_base_url              = null
+ccf_domain                = null
+ccf_organization          = null
+ccf_robot_access_key      = null
+ccf_robot_secret_key      = null
+ccf_cloud_credential_name = null
+
+### CHOOSE EXACTLY ONE credential form when hosted registration is enabled:
+### - Set ccf_gcp_service_account_key_json to valid JSON and leave
+###   ccf_gcp_workload_identity=null; OR
+### - Set ccf_gcp_workload_identity and leave
+###   ccf_gcp_service_account_key_json=null.
 ccf_gcp_service_account_key_json = null
 ccf_gcp_workload_identity        = null
-ccf_transport_script             = null
-ccf_api_path                     = null
-ccf_payload_template_path        = null
+
+### REQUIRED ONLY WHEN ccf_registration_mode="script".
+### Supply an externally verified executable, API path, and payload template.
+ccf_transport_script      = null
+ccf_api_path              = null
+ccf_payload_template_path = null

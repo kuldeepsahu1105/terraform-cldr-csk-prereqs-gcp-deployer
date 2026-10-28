@@ -1,5 +1,9 @@
+## =============================================================================
+## PROJECT AND DEPLOYMENT IDENTITY
+## =============================================================================
+
 variable "project_id" {
-  description = "GCP project ID to create or reuse."
+  description = "Required. Set to the GCP project ID to create or reuse."
   type        = string
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.project_id))
@@ -8,53 +12,53 @@ variable "project_id" {
 }
 
 variable "create_project" {
-  description = "Create the target GCP project. When false, project_id must already exist."
+  description = "Optional. Keep false to reuse project_id. Set true only with billing_account and exactly one of organization_id or folder_id."
   type        = bool
   default     = false
 }
 
 variable "project_name" {
-  description = "Display name used when create_project is true."
+  description = "Optional. Set only when create_project=true and a display name different from project_id is required; otherwise leave null."
   type        = string
   default     = null
   validation {
-    condition     = var.project_name == null || length(trimspace(var.project_name)) > 0
+    condition     = var.project_name == null ? true : length(trimspace(var.project_name)) > 0
     error_message = "project_name must be null or a non-empty string; use literal null to omit it."
   }
 }
 
 variable "billing_account" {
-  description = "Billing account ID required when creating a project."
+  description = "Conditional. Required when create_project=true; otherwise leave null."
   type        = string
   default     = null
   validation {
-    condition     = var.billing_account == null || can(regex("^[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$", var.billing_account))
+    condition     = var.billing_account == null ? true : can(regex("^[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$", var.billing_account))
     error_message = "billing_account must be null or a valid billing account ID such as 012345-ABCDEF-6789AB."
   }
 }
 
 variable "organization_id" {
-  description = "Organization ID for a newly created project. Mutually exclusive with folder_id."
+  description = "Conditional. When create_project=true, set this or folder_id, not both. Leave null when reusing a project or using folder_id."
   type        = string
   default     = null
   validation {
-    condition     = var.organization_id == null || can(regex("^[1-9][0-9]*$", var.organization_id))
+    condition     = var.organization_id == null ? true : can(regex("^[1-9][0-9]*$", var.organization_id))
     error_message = "organization_id must be null or a non-zero numeric GCP organization ID; use literal null to omit it."
   }
 }
 
 variable "folder_id" {
-  description = "Folder ID for a newly created project. Mutually exclusive with organization_id."
+  description = "Conditional. When create_project=true, set this or organization_id, not both. Leave null when reusing a project or using organization_id."
   type        = string
   default     = null
   validation {
-    condition     = var.folder_id == null || can(regex("^[1-9][0-9]*$", var.folder_id))
+    condition     = var.folder_id == null ? true : can(regex("^[1-9][0-9]*$", var.folder_id))
     error_message = "folder_id must be null or a non-zero numeric GCP folder ID; use literal null to omit it."
   }
 }
 
 variable "region" {
-  description = "Primary GCP region."
+  description = "Required deployment region used by regional resources unless a resource-specific region is provided."
   type        = string
   default     = "us-central1"
   validation {
@@ -64,7 +68,7 @@ variable "region" {
 }
 
 variable "prefix" {
-  description = "Validated deployment identity used to derive every default resource name, label, and artifact filename."
+  description = "Required deployment identity. Update once per environment; it derives default names, labels, and artifact filenames."
   type        = string
   default     = "cldr-csk"
   validation {
@@ -74,7 +78,7 @@ variable "prefix" {
 }
 
 variable "labels" {
-  description = "Labels applied to supported resources."
+  description = "Optional additional labels. Update to add organizational labels; deployment and component labels are enforced separately."
   type        = map(string)
   default = {
     managed_by = "terraform"
@@ -87,49 +91,53 @@ variable "labels" {
 }
 
 variable "impersonate_service_account" {
-  description = "Optional service account email Terraform should impersonate."
+  description = "Optional. Set to a service-account email only when Terraform should use impersonation; otherwise leave null."
   type        = string
   default     = null
   validation {
-    condition     = var.impersonate_service_account == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.impersonate_service_account))
+    condition     = var.impersonate_service_account == null ? true : can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.impersonate_service_account))
     error_message = "impersonate_service_account must be null or a valid service-account email; use literal null to omit it."
   }
 }
 
 variable "enable_required_apis" {
-  description = "Enable APIs required by selected features."
+  description = "Keep true to enable APIs required by selected features. Set false only when API lifecycle is managed externally."
   type        = bool
   default     = true
 }
 
+## =============================================================================
+## NETWORK
+## =============================================================================
+
 variable "create_vpc" {
-  description = "Create a VPC. Set false to use existing_network."
+  description = "Keep true to create <prefix>-vpc. Set false only when reusing a VPC, and then set existing_network."
   type        = bool
   default     = true
 }
 
 variable "existing_network" {
-  description = "Existing VPC self-link or name when create_vpc is false."
+  description = "Conditional. Required when create_vpc=false; set a network name/self-link. Leave null when creating the VPC."
   type        = string
   default     = null
   validation {
-    condition     = var.existing_network == null || length(trimspace(var.existing_network)) > 0
+    condition     = var.existing_network == null ? true : length(trimspace(var.existing_network)) > 0
     error_message = "existing_network must be null or a non-empty network name/self-link; use literal null to omit it."
   }
 }
 
 variable "network_project_id" {
-  description = "Project that owns the VPC, subnets, routers, NAT, and firewall rules. Defaults to project_id or is inferred from an existing network self-link."
+  description = "Optional Shared VPC host project. Set when network resources belong to another project; otherwise leave null."
   type        = string
   default     = null
   validation {
-    condition     = var.network_project_id == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.network_project_id))
+    condition     = var.network_project_id == null ? true : can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.network_project_id))
     error_message = "network_project_id must be null or a valid GCP project ID; use literal null to omit it."
   }
 }
 
 variable "routing_mode" {
-  description = "VPC dynamic routing mode."
+  description = "Optional VPC dynamic routing mode. Keep REGIONAL unless GLOBAL routing is explicitly required."
   type        = string
   default     = "REGIONAL"
   validation {
@@ -139,7 +147,7 @@ variable "routing_mode" {
 }
 
 variable "subnets" {
-  description = "Regional private subnet definitions. Existing-network mode may reuse subnets by setting create=false and existing_self_link."
+  description = "Review before apply. Created entries require cidr; reused entries require create=false and a full existing_self_link."
   type = map(object({
     region                = optional(string)
     cidr                  = optional(string)
@@ -179,13 +187,13 @@ variable "subnets" {
 }
 
 variable "enable_cloud_nat" {
-  description = "Create Cloud Router and Cloud NAT for private subnet egress."
+  description = "Keep true for managed private egress. Set false only when another egress path already exists."
   type        = bool
   default     = true
 }
 
 variable "nat_min_ports_per_vm" {
-  description = "Minimum Cloud NAT ports per VM."
+  description = "Optional NAT sizing. Update only when workload port allocation requires it; must be a power of two from 32 to 65536."
   type        = number
   default     = 64
   validation {
@@ -200,13 +208,13 @@ variable "nat_min_ports_per_vm" {
 }
 
 variable "enable_admin_ingress" {
-  description = "Allow direct administrative ingress to tagged instances."
+  description = "Optional direct admin ingress. Keep false for IAP-only access. When true, admin_source_cidrs must contain restricted CIDRs."
   type        = bool
   default     = false
 }
 
 variable "admin_source_cidrs" {
-  description = "Trusted IPv4 CIDRs for administrative ingress. Never defaults to the internet."
+  description = "Conditional. Populate only when enable_admin_ingress=true. Use trusted restricted CIDRs; 0.0.0.0/0 is rejected."
   type        = list(string)
   default     = []
   validation {
@@ -216,7 +224,7 @@ variable "admin_source_cidrs" {
 }
 
 variable "admin_ports" {
-  description = "TCP ports exposed by the optional admin firewall rule."
+  description = "Conditional TCP ports used only when enable_admin_ingress=true. Update if administrative services use ports other than 22."
   type        = list(number)
   default     = [22]
   validation {
@@ -226,55 +234,59 @@ variable "admin_ports" {
 }
 
 variable "enable_internal_ingress" {
-  description = "Allow internal traffic between configured subnet CIDRs."
+  description = "Keep true to allow internal traffic between configured subnet CIDRs. Set false only when firewall policy is managed externally."
   type        = bool
   default     = true
 }
 
 variable "enable_iap_ssh" {
-  description = "Allow SSH from Google IAP TCP forwarding addresses to admin-tagged instances."
+  description = "Keep true for IAP-based SSH to admin-tagged instances. Set false only when IAP access is not used."
   type        = bool
   default     = true
 }
 
+## =============================================================================
+## BASTION AND ADMINISTRATION
+## =============================================================================
+
 variable "enable_bastion" {
-  description = "Create an optional private administration VM."
+  description = "Optional. Set true to create a private administration VM; then review bastion subnet, zone, OS Login, and users."
   type        = bool
   default     = false
 }
 
 variable "bastion_subnet_key" {
-  description = "Key in subnets used by the bastion."
+  description = "Conditional. When enable_bastion=true, set to a key present in subnets."
   type        = string
   default     = "services"
 }
 
 variable "bastion_machine_type" {
-  description = "Machine type for the bastion."
+  description = "Conditional bastion machine type. Update only when enable_bastion=true and e2-small is insufficient."
   type        = string
   default     = "e2-small"
 }
 
 variable "bastion_zone" {
-  description = "Zone for the bastion. Defaults to <region>-b."
+  description = "Optional bastion zone override. Leave null to use <region>-b."
   type        = string
   default     = null
 }
 
 variable "bastion_assign_public_ip" {
-  description = "Assign a public IP to the bastion. Prefer IAP with the default false."
+  description = "High-risk option. Keep false for private IAP access; set true only with an approved public-access exception."
   type        = bool
   default     = false
 }
 
 variable "enable_os_login" {
-  description = "Enable OS Login on the bastion."
+  description = "Keep true for IAM-managed bastion access. Set false only when another SSH identity mechanism is intentionally managed."
   type        = bool
   default     = true
 }
 
 variable "bastion_ssh_users" {
-  description = "IAM members granted OS Login access when the bastion is enabled."
+  description = "Conditional. When enable_bastion=true, add user:, group:, or serviceAccount: members that need OS Login/IAP access."
   type        = set(string)
   default     = []
   validation {
@@ -283,34 +295,38 @@ variable "bastion_ssh_users" {
   }
 }
 
+## =============================================================================
+## IDENTITY AND CREDENTIAL HANDOFF
+## =============================================================================
+
 variable "create_service_account" {
-  description = "Create the downstream CSK/CCF service account."
+  description = "Operational default. Keep true to create the downstream identity. Set false only with existing_service_account_email and with key/bundle creation disabled."
   type        = bool
   default     = true
 }
 
 variable "service_account_id" {
-  description = "Optional explicit account ID override. Defaults to a deterministic name derived from prefix."
+  description = "Optional created-account ID override. Leave null for the prefix-derived value; set only when an explicit ID is required."
   type        = string
   default     = null
   validation {
-    condition     = var.service_account_id == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.service_account_id))
+    condition     = var.service_account_id == null ? true : can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.service_account_id))
     error_message = "service_account_id must satisfy GCP service account ID syntax."
   }
 }
 
 variable "existing_service_account_email" {
-  description = "Existing service account email when create_service_account is false."
+  description = "Conditional. Required when create_service_account=false; otherwise leave null."
   type        = string
   default     = null
   validation {
-    condition     = var.existing_service_account_email == null || can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.existing_service_account_email))
+    condition     = var.existing_service_account_email == null ? true : can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.existing_service_account_email))
     error_message = "existing_service_account_email must be null or a valid service-account email; use literal null to omit it."
   }
 }
 
 variable "service_account_project_roles" {
-  description = "Explicit project roles granted to the downstream service account. Empty by default because no authoritative public CCF GCP role contract is available."
+  description = "Update only from authenticated Cloudera requirements. Empty grants no project-level permissions; do not add guessed broad roles."
   type        = set(string)
   default     = []
   validation {
@@ -320,13 +336,13 @@ variable "service_account_project_roles" {
 }
 
 variable "create_service_account_key" {
-  description = "Create a JSON service-account key for operational handoff. Defaults on for parity; disable for the recommended production WIF/no-key posture."
+  description = "Operational default creates a JSON key. Set false together with write_local_credential_bundle=false for the recommended WIF/no-key posture."
   type        = bool
   default     = true
 }
 
 variable "workload_identity_principals" {
-  description = "Principal/principalSet members allowed to impersonate the downstream service account."
+  description = "Conditional WIF setting. Populate principal:// or principalSet:// members for keyless impersonation; otherwise leave empty."
   type        = set(string)
   default     = []
   validation {
@@ -335,43 +351,44 @@ variable "workload_identity_principals" {
   }
 }
 
+## =============================================================================
+## OPTIONAL STORAGE AND DNS
+## =============================================================================
+
 variable "enable_storage" {
-  description = "Create a regional GCS bucket for downstream artifacts."
+  description = "Optional. Set true when downstream workflows require a managed GCS artifact bucket."
   type        = bool
   default     = false
 }
 
 variable "storage_bucket_name" {
-  description = "Globally unique bucket name. Defaults to <project_id>-<prefix>-artifacts."
+  description = "Optional bucket name override used only when enable_storage=true. Leave null for <project_id>-<prefix>-artifacts."
   type        = string
   default     = null
   validation {
-    condition = (
-      var.storage_bucket_name == null ||
-      can(regex("^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$", var.storage_bucket_name))
-    )
+    condition     = var.storage_bucket_name == null ? true : can(regex("^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$", var.storage_bucket_name))
     error_message = "storage_bucket_name must be a valid 3-63 character GCS bucket name."
   }
 }
 
 variable "storage_force_destroy" {
-  description = "Allow Terraform to delete a non-empty bucket."
+  description = "Destructive option used only with storage. Keep false for production; set true only when deletion of non-empty buckets is intentional."
   type        = bool
   default     = false
 }
 
 variable "storage_retention_days" {
-  description = "Optional bucket retention in days."
+  description = "Optional storage retention lock in days. Leave null for no retention policy; set before creation when retention is required."
   type        = number
   default     = null
   validation {
-    condition     = var.storage_retention_days == null || var.storage_retention_days >= 1
+    condition     = var.storage_retention_days == null ? true : var.storage_retention_days >= 1
     error_message = "storage_retention_days must be null or at least 1."
   }
 }
 
 variable "dns_zones" {
-  description = "Optional Cloud DNS public or private managed zones."
+  description = "Optional managed zones. Keep {} for none; add keyed public/private zone objects only when Terraform should manage DNS."
   type = map(object({
     dns_name           = string
     visibility         = optional(string, "private")
@@ -392,45 +409,50 @@ variable "dns_zones" {
   }
 }
 
+## =============================================================================
+## GENERATED ARTIFACTS
+## =============================================================================
+
 variable "write_artifacts" {
-  description = "Write non-secret prerequisites.json and cost-assumptions.md files locally."
+  description = "Keep true to write non-secret prerequisites and cost files. Set false when artifact generation is managed externally."
   type        = bool
   default     = true
 }
 
 variable "artifacts_directory" {
-  description = "Local directory for generated non-secret artifacts."
+  description = "Optional artifact directory relative to the root module. Update when generated files must be stored elsewhere."
   type        = string
   default     = "generated"
 }
 
 variable "write_local_credential_bundle" {
-  description = "Write generated GCP service-account key material to a mode-0600 local bundle. Defaults on for operational parity; disable with key creation for recommended production WIF."
+  description = "Operational default writes the mode-0600 key bundle. Set false together with create_service_account_key=false for WIF/no-key."
   type        = bool
   default     = true
 }
 
 variable "credential_bundle_filename" {
-  description = "Optional deterministic filename for the sensitive local credential bundle. Defaults to <prefix>-gcp-credentials.json."
+  description = "Optional bundle filename override. Leave null for <prefix>-gcp-credentials.json; set only a .json basename, not a path."
   type        = string
   default     = null
   validation {
-    condition = (
-      var.credential_bundle_filename == null ||
-      can(regex("^[A-Za-z0-9][A-Za-z0-9._-]*\\.json$", var.credential_bundle_filename))
-    )
+    condition     = var.credential_bundle_filename == null ? true : can(regex("^[A-Za-z0-9][A-Za-z0-9._-]*\\.json$", var.credential_bundle_filename))
     error_message = "credential_bundle_filename must be a basename ending in .json; directory traversal is not allowed."
   }
 }
 
+## =============================================================================
+## OPTIONAL HOSTED CCF REGISTRATION HANDOFF
+## =============================================================================
+
 variable "enable_hosted_ccf_registration" {
-  description = "Enable hosted/managed CCF credential registration preparation. Default is intentionally off."
+  description = "Keep false until a verified hosted CCF API contract is available. When true, populate all required CCF and credential inputs."
   type        = bool
   default     = false
 }
 
 variable "ccf_registration_mode" {
-  description = "manual writes no secrets and performs no API call; script invokes an externally supplied verified transport."
+  description = "Use manual for a no-call handoff. Use script only with a verified external transport, API path, and payload template."
   type        = string
   default     = "manual"
   validation {
@@ -440,80 +462,80 @@ variable "ccf_registration_mode" {
 }
 
 variable "ccf_base_url" {
-  description = "Hosted CCF base URL."
+  description = "Conditional. Required when hosted registration is enabled; set the HTTPS CCF base URL, otherwise leave null."
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_base_url == null || can(regex("^https://[^[:space:]]+$", var.ccf_base_url))
+    condition     = var.ccf_base_url == null ? true : can(regex("^https://[^[:space:]]+$", var.ccf_base_url))
     error_message = "ccf_base_url must be null or a non-empty HTTPS URL; use literal null to omit it."
   }
 }
 
 variable "ccf_domain" {
-  description = "Hosted CCF domain."
+  description = "Conditional. Required when hosted registration is enabled; otherwise leave null."
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_domain == null || length(trimspace(var.ccf_domain)) > 0
+    condition     = var.ccf_domain == null ? true : length(trimspace(var.ccf_domain)) > 0
     error_message = "ccf_domain must be null or non-empty; use literal null to omit it."
   }
 }
 
 variable "ccf_organization" {
-  description = "Hosted CCF organization."
+  description = "Conditional. Required when hosted registration is enabled; otherwise leave null."
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_organization == null || length(trimspace(var.ccf_organization)) > 0
+    condition     = var.ccf_organization == null ? true : length(trimspace(var.ccf_organization)) > 0
     error_message = "ccf_organization must be null or non-empty; use literal null to omit it."
   }
 }
 
 variable "ccf_robot_access_key" {
-  description = "Hosted CCF robot access key."
+  description = "Sensitive conditional input. Required when hosted registration is enabled; otherwise leave null."
   type        = string
   sensitive   = true
   default     = null
   validation {
-    condition     = var.ccf_robot_access_key == null || length(trimspace(var.ccf_robot_access_key)) > 0
+    condition     = var.ccf_robot_access_key == null ? true : length(trimspace(var.ccf_robot_access_key)) > 0
     error_message = "ccf_robot_access_key must be null or non-empty; use literal null to omit it."
   }
 }
 
 variable "ccf_robot_secret_key" {
-  description = "Hosted CCF robot secret key."
+  description = "Sensitive conditional input. Required when hosted registration is enabled; otherwise leave null."
   type        = string
   sensitive   = true
   default     = null
   validation {
-    condition     = var.ccf_robot_secret_key == null || length(trimspace(var.ccf_robot_secret_key)) > 0
+    condition     = var.ccf_robot_secret_key == null ? true : length(trimspace(var.ccf_robot_secret_key)) > 0
     error_message = "ccf_robot_secret_key must be null or non-empty; use literal null to omit it."
   }
 }
 
 variable "ccf_cloud_credential_name" {
-  description = "Name assigned to the hosted CCF GCP cloud credential."
+  description = "Conditional. Required when hosted registration is enabled; set the desired CCF-side credential name, otherwise leave null."
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_cloud_credential_name == null || length(trimspace(var.ccf_cloud_credential_name)) > 0
+    condition     = var.ccf_cloud_credential_name == null ? true : length(trimspace(var.ccf_cloud_credential_name)) > 0
     error_message = "ccf_cloud_credential_name must be null or non-empty; use literal null to omit it."
   }
 }
 
 variable "ccf_gcp_service_account_key_json" {
-  description = "Optional GCP service-account key JSON supplied to a verified CCF transport. Prefer workload identity."
+  description = "Conditional credential choice. When hosted registration is enabled, set this or ccf_gcp_workload_identity, not both; otherwise leave null."
   type        = string
   sensitive   = true
   default     = null
   validation {
-    condition     = var.ccf_gcp_service_account_key_json == null || can(jsondecode(var.ccf_gcp_service_account_key_json))
+    condition     = var.ccf_gcp_service_account_key_json == null ? true : can(jsondecode(var.ccf_gcp_service_account_key_json))
     error_message = "ccf_gcp_service_account_key_json must be null or valid non-empty JSON; use literal null to omit it."
   }
 }
 
 variable "ccf_gcp_workload_identity" {
-  description = "Optional workload identity configuration supplied to a verified CCF transport."
+  description = "Conditional credential choice. When hosted registration is enabled, set this or ccf_gcp_service_account_key_json, not both; otherwise leave null."
   type = object({
     audience                          = string
     service_account_impersonation_url = string
@@ -526,31 +548,31 @@ variable "ccf_gcp_workload_identity" {
 }
 
 variable "ccf_transport_script" {
-  description = "Absolute or module-relative path to an externally supplied executable implementing the verified CCF API contract."
+  description = "Required only in script mode. Set the verified transport executable path; otherwise leave null."
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_transport_script == null || length(trimspace(var.ccf_transport_script)) > 0
+    condition     = var.ccf_transport_script == null ? true : length(trimspace(var.ccf_transport_script)) > 0
     error_message = "ccf_transport_script must be null or non-empty; use literal null to omit it."
   }
 }
 
 variable "ccf_api_path" {
-  description = "Verified CCF credential API path passed to the external transport."
+  description = "Required only in script mode. Set the verified absolute CCF API path beginning with /; otherwise leave null."
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_api_path == null || startswith(var.ccf_api_path, "/")
+    condition     = var.ccf_api_path == null ? true : startswith(var.ccf_api_path, "/")
     error_message = "ccf_api_path must be null or an absolute API path beginning with /; use literal null to omit it."
   }
 }
 
 variable "ccf_payload_template_path" {
-  description = "Path to an externally maintained payload template matching the verified CCF contract."
+  description = "Required only in script mode. Set the verified payload template path; otherwise leave null."
   type        = string
   default     = null
   validation {
-    condition     = var.ccf_payload_template_path == null || length(trimspace(var.ccf_payload_template_path)) > 0
+    condition     = var.ccf_payload_template_path == null ? true : length(trimspace(var.ccf_payload_template_path)) > 0
     error_message = "ccf_payload_template_path must be null or non-empty; use literal null to omit it."
   }
 }
