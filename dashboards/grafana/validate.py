@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 
-DASHBOARD_DIRECTORY = Path(__file__).resolve().parents[1] / "dashboards" / "grafana"
+DASHBOARD_DIRECTORY = Path(__file__).resolve().parent
 FIXED_PROMETHEUS_UID = "76e5fbf42760b7befae6cdd95611838320038830"
 PROMETHEUS_INPUT = "DS_PROMETHEUS"
 PROMETHEUS_PLACEHOLDER = "${DS_PROMETHEUS}"

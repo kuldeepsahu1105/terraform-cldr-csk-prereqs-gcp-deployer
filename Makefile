@@ -15,7 +15,7 @@ validate: init fmt-check
 	terraform validate
 
 dashboard-test:
-	python3 scripts/validate-grafana-dashboards.py
+	python3 dashboards/grafana/validate.py
 
 test: init dashboard-test
 	terraform test

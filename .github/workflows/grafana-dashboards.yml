@@ -1,0 +1,25 @@
+name: Grafana dashboards
+
+on:
+  pull_request:
+    paths:
+      - "dashboards/grafana/**"
+      - "Makefile"
+      - ".github/workflows/grafana-dashboards.yml"
+  push:
+    branches: [main]
+    paths:
+      - "dashboards/grafana/**"
+      - "Makefile"
+      - ".github/workflows/grafana-dashboards.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Grafana dashboards
+        run: make dashboard-test
