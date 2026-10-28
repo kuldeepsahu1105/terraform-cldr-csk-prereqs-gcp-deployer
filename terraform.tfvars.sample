@@ -140,13 +140,14 @@ workload_identity_principals = []
 ### Set only to override the filename; provide a basename ending in .json.
 credential_bundle_filename = null
 
-
 ## =============================================================================
 ## OPTIONAL STORAGE
 ## =============================================================================
 
 ### DEFAULT: false creates no bucket.
 ### TO CREATE STORAGE: set enable_storage=true and optionally update the values below.
+### The downstream identity receives roles/storage.objectAdmin only on the
+### created bucket, including storage.multipartUploads.list/listParts.
 enable_storage        = false
 storage_bucket_name   = null
 storage_force_destroy = false

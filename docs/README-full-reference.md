@@ -1,5 +1,112 @@
 # Full reference
 
+## Before running: edit and verify inputs
+
+Run from the repository root. The supported workflows are GCP prerequisites for **CSK -> self-managed CCF -> AWC**, plus optional hosted CCF manual handoff or verified external script transport. This module does not install CSK, CCF, or AWC and does not configure a Kubernetes cluster.
+
+For a new environment only, copy the tracked sample without overwriting existing inputs:
+
+```bash
+cp -i terraform.tfvars.sample terraform.tfvars
+chmod 600 terraform.tfvars
+vi terraform.tfvars
+```
+
+For subsequent changes, edit the same operator-owned file:
+
+```bash
+vi terraform.tfvars
+```
+
+Press `i` to insert text; press `Esc`, type `:wq`, and press Enter to save and quit. To abandon unsaved changes, use `Esc`, `:q!`, Enter. Do not enter secrets into a recorded terminal/editor session; editor swap/backup files can also contain secrets.
+
+`project_id` is the only root variable without a default, but every applicable row below must be reviewed. Defaults are not environment approval. `terraform.tfvars.sample` is a starting point, not a complete catalogue: add optional settings to `terraform.tfvars` using the exact names declared in [`variables.tf`](../variables.tf). The [generated reference](terraform-reference.md) is refreshed with `terraform-docs .` when that tool is installed.
+
+Replace uppercase placeholders such as `PROJECT`, `NETWORK`, `REGION`, `SUBNET`, and `MY_PROJECT` with verified environment values; never paste placeholder references into a live plan.
+
+### Common and workflow-specific checklist
+
+- [ ] **Every run:** replace sample `project_id = "my-cloudera-platform"`; verify `region = "us-central1"`, `prefix = "cldr-csk"`, and `labels`. These are examples/defaults, not discovered account details. `prefix` must be 3-24 lowercase letters/digits/hyphens, start with a letter, and end with a letter/digit. Review `enable_required_apis` (default true); false means required APIs must already be enabled. Use literal `null` for omitted optional identifiers and credentials, never an empty string.
+- [ ] **Reuse/create project:** default `create_project = false` requires an existing accessible `project_id`. With `create_project = true`, supply `billing_account` and exactly one of `organization_id` or `folder_id`, leaving the other `null`; `project_name` is optional and defaults to `project_id`. Verify billing linkage and caller permissions before planning.
+- [ ] **Create/reuse networking:** default `create_vpc = true` requires `existing_network = null`. To reuse a VPC set `create_vpc = false` and set `existing_network` to its name or `projects/PROJECT/global/networks/NETWORK` reference. Verify `network_project_id` for Shared VPC (otherwise inferred from that reference or defaults to `project_id`), caller host-project permissions, and optional `routing_mode` (`REGIONAL` or `GLOBAL`). Reusing a VPC does not automatically reuse its subnets or NAT.
+- [ ] **Each `subnets` entry:** choose its logical key, `create`, and `region` (defaults to root `region` for created subnets). Created entries require a non-overlapping `cidr`; review sample `csk` / `services` ranges `10.40.0.0/20` / `10.40.16.0/22`. Review optional `secondary_ip_ranges`, `private_google_access`, `enable_flow_logs`, `flow_logs_sampling` (0-1), `flow_logs_metadata`, `purpose`, and `role` when creating. Reused entries require `create = false` and `existing_self_link = "projects/PROJECT/regions/REGION/subnetworks/SUBNET"`; their actual region and CIDRs are read from GCP, and creation-only settings do not reconfigure them.
+- [ ] **Egress/firewalls:** review `enable_cloud_nat` (true creates regional routers/NAT even on a reused network) and optional `nat_min_ports_per_vm` (power of two, 32-65536). Review `enable_internal_ingress` and `enable_iap_ssh` (both true). Keep `enable_admin_ingress = false` unless needed; true requires non-empty restricted `admin_source_cidrs` and review of `admin_ports` (default `[22]`); `0.0.0.0/0` is prohibited.
+- [ ] **Optional bastion:** default `enable_bastion = false`. When true, verify `bastion_subnet_key` exists in `subnets` (default `"services"`), `bastion_zone` is in that subnet's region (default root `region` plus `-b`), and `bastion_machine_type`. Keep `bastion_assign_public_ip = false`, `enable_os_login = true`, and `enable_iap_ssh = true` for private IAP access; configure `bastion_ssh_users` as approved `user:`, `group:`, or `serviceAccount:` IAM members. A public IP needs an approved exception and restricted admin ingress. This VM has no repository-provided kubectl/k9s installation or cluster configuration.
+- [ ] **Create/reuse downstream identity:** default `create_service_account = true` requires `existing_service_account_email = null`; `service_account_id` is an optional name override. To reuse, set `create_service_account = false`, provide `existing_service_account_email`, and explicitly set both `create_service_account_key = false` and `write_local_credential_bundle = false`. In either mode, review `service_account_project_roles`: it defaults to `[]`, and no project role matrix is invented for CCF. Populate only from authenticated product requirements.
+- [ ] **Choose credential strategy deliberately:** operational defaults `create_service_account_key = true` and `write_local_credential_bundle = true` create a private key in state and a local sensitive bundle, and require a newly created service account. Recommended production keyless mode sets both false and supplies approved `workload_identity_principals` (`principal://` or `principalSet://` members) where applicable. These grants do not create a WIF pool/provider or configure the caller's credentials. `credential_bundle_filename` optionally overrides the basename and must end in `.json`; preserve protection of the resulting path.
+- [ ] **Optional storage:** `enable_storage = false` by default. If enabled, verify optional `storage_bucket_name` (globally unique; default derived from project/prefix), `storage_retention_days`, and `storage_force_destroy` (keep false unless deletion of non-empty buckets is explicitly intended). The downstream identity gets `roles/storage.objectAdmin` on that bucket. This predefined role includes `storage.multipartUploads.list`, the GCS equivalent of AWS `s3:ListBucketMultipartUploads`.
+- [ ] **Optional DNS:** `dns_zones = {}` creates no zones. For each configured zone key, set `dns_name` with a trailing dot and review `visibility` (`private` by default, or `public`), `network_self_links` (private zones default to this deployment's VPC), `enable_dnssec` (public zones), `description`, `labels`, and `force_destroy`. Public zones need external registrar/parent-zone delegation; Terraform does not perform it here.
+- [ ] **Output files:** review `write_artifacts` (true) and `artifacts_directory` (`"generated"`). `write_artifacts = false` disables only non-secret prerequisite/cost files, not the credential bundle; control that separately with `write_local_credential_bundle`. If overriding the directory or credential filename, arrange ignore rules and secure storage explicitly; custom paths are not necessarily covered by `.gitignore`.
+- [ ] **Self-managed versus hosted CCF:** for the normal self-managed path keep `enable_hosted_ccf_registration = false`; robot credentials and hosted transport settings are not required. For hosted paths complete the next checklist before enabling the feature.
+
+### Hosted CCF conditional checklist
+
+With `enable_hosted_ccf_registration = true`, both supported modes require:
+
+- [ ] `ccf_base_url` (HTTPS), `ccf_domain`, `ccf_organization`, and a unique `ccf_cloud_credential_name` from the authenticated environment/contract, not guessed endpoints or example values.
+- [ ] Securely supplied `ccf_robot_access_key` and `ccf_robot_secret_key`, plus `project_id` and the created/reused downstream service-account email. Robot values are required even for manual mode; manual mode makes no registration API request.
+- [ ] Exactly one of `ccf_gcp_service_account_key_json` or `ccf_gcp_workload_identity`, leaving the other `null`/unset. A workload-identity object requires `audience`, `service_account_impersonation_url`, `subject_token_type`, `token_url`, and `credential_source_json`. Validate against the verified provider contract. Root `workload_identity_principals` is an IAM grant list, not this credential object. Generated service-account key material is **not automatically wired** into `ccf_gcp_service_account_key_json`.
+- [ ] `ccf_registration_mode = "manual"` for preparation/validation without an API call. Use `"script"` only after obtaining the verified contract and an operator-maintained executable; additionally set `ccf_transport_script`, `ccf_api_path` (starts with `/`), and `ccf_payload_template_path`. No transport executable or payload template is shipped here. Review/edit the actual externally supplied files at the configured paths before use; the transport must fail nonzero on HTTP/semantic errors and never echo secrets.
+
+There is no supported guessed CCF endpoint, payload schema, or automatic downstream installation. Missing authenticated role/API documentation is a blocker to those integrations, not a reason to use broad permissions or fabricated values.
+
+## Authentication, environment, and secrets
+
+Infrastructure inputs belong in **`terraform.tfvars`** (HCL), automatically loaded when Terraform runs from this root. There is no repository `.env` template, dotenv loader, or environment-generation script; do not create/source `.env` expecting Terraform to load it. `project_id` and other root variables are not filled by setting bare `GCP_PROJECT_ID`, `PROJECT_ID`, or `GOOGLE_CLOUD_PROJECT`.
+
+Caller authentication is separate from the downstream identity being provisioned:
+
+| Setting | When to use / verify |
+|---|---|
+| Local ADC | `gcloud auth application-default login`, then `gcloud auth application-default set-quota-project MY_PROJECT` after replacing `MY_PROJECT` with the authorized quota project. A normal `gcloud auth login` alone is not this ADC setup. |
+| `impersonate_service_account` | Optional `terraform.tfvars` setting naming an existing caller service account; source ADC/WIF credentials need permission to impersonate it. This is not `existing_service_account_email`, which selects the downstream identity. |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Optional standard Google authentication environment variable pointing to an approved credential configuration file, preferably a WIF external-account configuration for CI. Use a protected path; do not put credential JSON itself in this variable or download a persistent key just to run this guide. Not required for local user ADC. |
+| `TF_VAR_<name>` | Terraform's supported environment mechanism for root inputs, e.g. secret-manager injection of `TF_VAR_ccf_robot_access_key`, `TF_VAR_ccf_robot_secret_key`, and exactly one of `TF_VAR_ccf_gcp_service_account_key_json` / `TF_VAR_ccf_gcp_workload_identity`. Complex values require Terraform-compatible serialized values. No bare `CCF_*` variable replaces a root input. |
+
+**Input precedence matters:** `TF_VAR_*` values are overridden by `terraform.tfvars`, then `terraform.tfvars.json`, then lexically ordered `*.auto.tfvars` / `*.auto.tfvars.json`, then explicit `-var` / `-var-file` arguments in order. In particular, the sample's `ccf_robot_access_key = null` and other `ccf_* = null` assignments override matching environment values. When supplying secrets through `TF_VAR_*`, use `vi terraform.tfvars` to **remove the matching assignments**, not leave them set to `null`, and check all other auto-loaded/explicit files for overrides. Do not print the environment to diagnose secrets. Keep secrets out of shell history, `-var` command arguments, logs, and tracked files.
+
+In hosted script mode Terraform itself sets the child transport environment: `CCF_BASE_URL`, `CCF_DOMAIN`, `CCF_ORGANIZATION`, `CCF_ROBOT_ACCESS_KEY`, `CCF_ROBOT_SECRET_KEY`, `CCF_API_PATH`, `CCF_PAYLOAD_TEMPLATE_PATH`, `CCF_CLOUD_CREDENTIAL_NAME`, `GCP_PROJECT_ID`, `GCP_SERVICE_ACCOUNT_EMAIL`, `GCP_SERVICE_ACCOUNT_KEY_JSON`, and `GCP_WORKLOAD_IDENTITY_CONFIG_JSON`. These are transport outputs from root inputs, not an operator `.env` contract.
+
+`terraform.tfvars` is gitignored, but that is not encryption or a secret scan. Prefer secret-manager injection over storing secrets in it. Treat state, saved plans, key bundles, editor backups, and CI workspace copies as sensitive; Terraform `sensitive` markings redact normal display, not state storage. Do not use `terraform output -json`, `terraform show -json`, or debug logging as a way to inspect credentials. Protect/rotate/revoke any required legacy keys and use approved secret channels for handoff.
+
+## Source versus generated files
+
+| File(s) | Operator action |
+|---|---|
+| `terraform.tfvars.sample` | Tracked, non-secret source template. Copy for a new environment; never fill it with live credentials. |
+| `terraform.tfvars` | Operator-owned input; use `vi terraform.tfvars`. Not generated by this repository. Recheck the workflow checklist on every change. |
+| `variables.tf`, `main.tf`, `provider.tf`, `locals.tf`, `artifacts.tf`, `outputs.tf`, `modules/` | Terraform source of truth, not per-deployment configuration files to customize for routine runs. |
+| `generated/<prefix>-csk-prerequisites.json`, `generated/<prefix>-cost-assumptions.md` | Generated non-secret handoff/report files (default directory). **Never hand-edit**: change inputs and regenerate through an approved Terraform apply. |
+| `generated/<prefix>-gcp-credentials.json` | Generated sensitive bundle when enabled, including private-key JSON. **Never hand-edit or commit**; transfer only through an approved secret channel, then follow rotation/deletion policy. Overrides use `artifacts_directory` / `credential_bundle_filename`. |
+| `docs/terraform-reference.md` | Generated input/output section between `BEGIN_TF_DOCS` / `END_TF_DOCS`; **never hand-edit generated content**. Change Terraform definitions and run `terraform-docs .` / `make docs`, configured by `.terraform-docs.yml`. |
+| `.terraform/`, `.terraform.lock.hcl`, Terraform state and plan files | Tool-managed; never hand-edit. Keep the provider lockfile tracked and review intentional tool-generated updates; never commit state or plans. |
+
+## Validation and run order
+
+After editing inputs and arranging authentication, run from the repository root:
+
+```bash
+terraform fmt -check -recursive
+terraform init -backend=false
+terraform validate
+./scripts/check-sensitive-artifacts.sh
+```
+
+These commands do not provision infrastructure. Initialization downloads providers/modules and may update the lockfile; `-backend=false` skips backend initialization and **does not configure protected remote state**. `validate` checks configuration structure but does not establish IAM access, quota, existing-resource availability, or all value-dependent checks. The safety script checks tracked credential-bundle filenames and a private-key marker, not every secret or ignored local file.
+
+For repository regression testing, use `terraform test` only in a clean checkout with no operator variable files or `TF_VAR_*` overrides and hosted registration disabled. The checked-in tests mock Google/local providers, but a user-enabled hosted `script` transport could still execute real `local-exec`. Optional `pre-commit run --all-files` requires installed hook tools and can rewrite formatting/generated docs; `make docs` requires `terraform-docs`. No dedicated Markdown test configuration exists.
+
+Before a live plan, establish the intended encrypted/restricted/locking state backend through your approved process. This repository does not declare a remote backend, so an unconfigured run uses local state; do not mistake backend-free validation for production state setup. Then:
+
+```bash
+terraform init
+terraform plan
+```
+
+Review the target project, resource names, CIDRs, IAM roles, enabled features, credential creation, costs, and all diagnostics. Planning contacts GCP to read resources but does not provision; check-block failures can appear as warnings rather than a nonzero exit, so stop on those too. Only after explicit approval should an operator run `terraform apply`, review its fresh plan, and confirm. Hosted `script` mode may call the external API during apply. No apply is needed to read or maintain these guides.
+
+Do not save/share plans or post state/bundle contents for review: they may contain unredacted secrets. Re-run the edit/check/review sequence after input changes. Fix a generated artifact by changing its source inputs, not by editing the output.
+
 ## Naming and deployment identity
 
 `prefix` is required to be 3-24 lowercase characters using letters, digits, and hyphens, beginning with a letter and ending with a letter or digit. It is the single naming and label boundary for the deployment. The project ID is never rewritten. Explicit service-account ID, bucket name, credential filename, and existing-resource references remain authoritative.
@@ -77,7 +184,7 @@ The feature defaults off. `manual` mode is the supported safe handoff until Clou
 
 ## Storage, DNS, and generated artifacts
 
-Optional storage is regional, private, uniform-access, versioned, and public-access-prevented. An optional retention policy can prevent early deletion. The downstream service account receives object administration only on the bucket.
+Optional storage is regional, private, uniform-access, versioned, and public-access-prevented. An optional retention policy can prevent early deletion. The downstream service account receives `roles/storage.objectAdmin` only on the bucket. At bucket scope this grants object administration and `storage.multipartUploads.create`, `storage.multipartUploads.abort`, `storage.multipartUploads.list`, and `storage.multipartUploads.listParts` for that bucket. `storage.multipartUploads.list` is the GCS equivalent of AWS `s3:ListBucketMultipartUploads`. The binding does not grant project-wide bucket administration, and no separate predefined list-only multipart-upload role is required.
 
 Cloud DNS supports public and private zones. Public zones can enable DNSSEC and expose authoritative name servers for registrar or parent-zone delegation. Private zones attach to the configured VPC unless explicit network self-links are supplied.
 

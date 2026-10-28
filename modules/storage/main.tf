@@ -41,6 +41,8 @@ resource "google_storage_bucket" "this" {
 
 resource "google_storage_bucket_iam_member" "service_account" {
   bucket = google_storage_bucket.this.name
+  # This bucket-scoped role includes storage.multipartUploads create, abort,
+  # list, and listParts; list is the GCS equivalent of s3:ListBucketMultipartUploads.
   role   = "roles/storage.objectAdmin"
   member = "serviceAccount:${var.service_account}"
 }

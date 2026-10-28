@@ -21,8 +21,9 @@ locals {
       project_roles             = sort(tolist(var.service_account_project_roles))
     }
     storage = {
-      enabled = var.enable_storage
-      bucket  = try(module.storage[0].bucket_name, null)
+      enabled  = var.enable_storage
+      bucket   = try(module.storage[0].bucket_name, null)
+      iam_role = try(module.storage[0].service_account_iam_role, null)
     }
     dns = {
       for key, zone in module.dns : key => {

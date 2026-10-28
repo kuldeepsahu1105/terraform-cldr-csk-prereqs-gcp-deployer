@@ -24,15 +24,27 @@ All supported labels include `deployment=<prefix>`. Names exceeding a GCP limit 
 
 ## Quick start
 
+Use Terraform `>= 1.7.0, < 2.0.0` (CI uses 1.9.8), Google Cloud CLI for local ADC, and an authorized GCP identity. Run commands from the repository root. This deployer uses **`terraform.tfvars`, not a sourced `.env` file**, for infrastructure settings.
+
 ```bash
-cp terraform.tfvars.sample terraform.tfvars
-# Edit project_id and review CIDRs, roles, and enabled features.
-terraform init
-terraform plan
-terraform apply
+# First-time setup only; do not overwrite an existing environment's inputs.
+cp -i terraform.tfvars.sample terraform.tfvars
+chmod 600 terraform.tfvars
+vi terraform.tfvars
 ```
 
-Authentication uses Application Default Credentials or `impersonate_service_account`:
+In `vi`, press `i` to edit, then `Esc` and `:wq` followed by Enter to save and quit; use `Esc`, `:q!`, Enter to discard edits.
+
+Before running Terraform:
+
+- [ ] Replace sample `project_id = "my-cloudera-platform"` with the target project; verify `region`, `prefix`, and `subnets` CIDRs rather than accepting example values blindly.
+- [ ] Confirm `create_project`; creating a project additionally requires `billing_account` and exactly one of `organization_id` or `folder_id`. Omit optional IDs with literal `null`, not `""`.
+- [ ] Review `create_vpc`, `enable_cloud_nat`, `enable_iap_ssh`, `enable_admin_ingress`, and `enable_bastion`. Reusing resources requires additional inputs in the [workflow checklists](docs/README-full-reference.md#before-running-edit-and-verify-inputs).
+- [ ] Review `create_service_account`, `service_account_project_roles`, `create_service_account_key`, and `write_local_credential_bundle`. The last two default to **true** and create persistent secrets; explicitly set both false for the recommended keyless posture and configure approved `workload_identity_principals`.
+- [ ] Confirm `enable_storage`, `dns_zones`, and `enable_hosted_ccf_registration` are intentional. Hosted registration stays off unless a verified contract and all conditional inputs are available.
+- [ ] Arrange caller authentication and protected state/credential handling. The downstream service account this module creates is not automatically the identity running Terraform.
+
+For local caller authentication with Application Default Credentials (ADC), replace `MY_PROJECT` below with the approved quota project (normally the target project):
 
 ```bash
 gcloud auth application-default login
@@ -40,6 +52,22 @@ gcloud auth application-default set-quota-project MY_PROJECT
 ```
 
 For production CI, use Workload Identity Federation and service-account impersonation instead of downloaded user or service-account keys.
+
+Optionally set `impersonate_service_account` in `terraform.tfvars` for an existing caller service account with appropriate impersonation permissions. See [authentication, environment, and secret precedence](docs/README-full-reference.md#authentication-environment-and-secrets).
+
+Run the [validation and review sequence](docs/README-full-reference.md#validation-and-run-order) before approving any infrastructure changes:
+
+```bash
+terraform fmt -check -recursive
+terraform init -backend=false
+terraform validate
+./scripts/check-sensitive-artifacts.sh
+# After arranging the intended protected state backend:
+terraform init
+terraform plan
+```
+
+Do not proceed on errors or failed-check warnings. `plan` contacts GCP but does not provision resources; a later, explicitly approved `terraform apply` does. Never hand-edit `generated/` artifacts or state: update `terraform.tfvars` and let Terraform regenerate managed outputs during an approved apply.
 
 ## Architecture
 
@@ -53,7 +81,7 @@ For production CI, use Workload Identity Federation and service-account imperson
 - Mode-0600 local credential bundle for operational handoff; default on and gitignored, with an explicit recommended WIF/no-key opt-out.
 - Hosted CCF credential registration is **off by default** and never assumes an undocumented API.
 
-See [the full reference](docs/README-full-reference.md) for security, credential, migration, and feature details.
+See [the full reference](docs/README-full-reference.md) for per-workflow input checklists, source/generated file boundaries, security, credentials, and feature details. The [Terraform input/output reference](docs/terraform-reference.md) is generated from the module definitions.
 
 ## Existing network example
 
@@ -76,7 +104,7 @@ The executing identity needs permission to read the reused network and subnets, 
 
 Choose a unique `ccf_cloud_credential_name`, the GCP `project_id`, and the service-account email output by this deployment. Operational defaults generate a JSON key and local bundle. Transfer it immediately through an approved secret channel, then rotate/revoke and securely delete it. Terraform-managed key material remains in state. Secret values are marked sensitive and are never emitted in normal outputs, non-secret generated JSON, or reports.
 
-Default project roles are empty because no authoritative public CCF GCP role matrix is available. Generated credentials have no project resource permissions until `service_account_project_roles` is explicitly configured from authenticated Cloudera product/partner documentation. Optional storage grants only bucket-scoped object access.
+Default project roles are empty because no authoritative public CCF GCP role matrix is available. Generated credentials have no project resource permissions until `service_account_project_roles` is explicitly configured from authenticated Cloudera product/partner documentation. Optional storage grants `roles/storage.objectAdmin` only on the created bucket. Google defines that predefined role to include `storage.multipartUploads.create`, `storage.multipartUploads.abort`, `storage.multipartUploads.list`, and `storage.multipartUploads.listParts`; `storage.multipartUploads.list` is the GCS equivalent of AWS `s3:ListBucketMultipartUploads`. The bucket binding does not grant project-wide bucket administration.
 
 ### Local credential bundle (operational default)
 
@@ -99,14 +127,19 @@ The bundle is gitignored, but it remains present in Terraform state and on the e
 
 ## Development
 
+Run the mocked regression suite in a clean checkout **before** adding operator `terraform.tfvars`, auto-loaded variable files, or `TF_VAR_*` overrides. Google and local providers are mocked, but hosted script transport is a real `local-exec`; never enable it for a test run. No documentation-specific test runner is configured.
+
 ```bash
-terraform fmt -recursive
+terraform fmt -check -recursive
 terraform init -backend=false
 terraform validate
 terraform test
 ./scripts/check-sensitive-artifacts.sh
+# Optional, when pre-commit and its hook dependencies are installed:
 pre-commit run --all-files
 ```
+
+`pre-commit` includes formatting and documentation-generation hooks that can modify files. To refresh generated documentation after changing Terraform definitions, run `terraform-docs .` (or `make docs`); its configured destination is `docs/terraform-reference.md`, not this README.
 
 <!-- BEGIN_TF_DOCS -->
 Run `terraform-docs .` to refresh the generated input/output reference.

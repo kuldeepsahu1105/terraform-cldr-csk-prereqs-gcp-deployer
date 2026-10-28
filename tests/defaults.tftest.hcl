@@ -96,6 +96,21 @@ run "deterministic_long_names" {
   }
 }
 
+run "storage_multipart_upload_prerequisite" {
+  command = apply
+
+  variables {
+    project_id      = "example-csk-project"
+    enable_storage  = true
+    write_artifacts = false
+  }
+
+  assert {
+    condition     = output.storage.iam_role == "roles/storage.objectAdmin"
+    error_message = "Storage must grant the bucket-scoped predefined role that includes storage.multipartUploads.list."
+  }
+}
+
 run "explicit_naming_overrides" {
   command = apply
 

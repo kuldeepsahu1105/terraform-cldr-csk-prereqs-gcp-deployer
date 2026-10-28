@@ -78,6 +78,7 @@ output "storage" {
     enabled   = var.enable_storage
     name      = try(module.storage[0].bucket_name, null)
     self_link = try(module.storage[0].bucket_self_link, null)
+    iam_role  = try(module.storage[0].service_account_iam_role, null)
   }
 }
 
