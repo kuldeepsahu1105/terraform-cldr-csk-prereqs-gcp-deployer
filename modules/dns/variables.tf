@@ -7,3 +7,5 @@ variable "network_self_links" { type = list(string) }
 variable "force_destroy" { type = bool }
 variable "enable_dnssec" { type = bool }
 variable "labels" { type = map(string) }
+variable "parent_zone_name" { type = string }
+variable "parent_project_id" { type = string }

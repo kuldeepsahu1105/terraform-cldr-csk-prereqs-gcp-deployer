@@ -1,0 +1,27 @@
+output "name" {
+  value = google_filestore_instance.this.name
+}
+
+output "share_name" {
+  value = local.share_name
+}
+
+output "location" {
+  value = google_filestore_instance.this.location
+}
+
+output "tier" {
+  value = google_filestore_instance.this.tier
+}
+
+output "capacity_gb" {
+  value = google_filestore_instance.this.file_shares[0].capacity_gb
+}
+
+output "ip_addresses" {
+  value = google_filestore_instance.this.networks[0].ip_addresses
+}
+
+output "mount_command" {
+  value = length(google_filestore_instance.this.networks[0].ip_addresses) > 0 ? "sudo mount -t nfs ${google_filestore_instance.this.networks[0].ip_addresses[0]}:/${local.share_name} /mnt/${local.share_name}" : null
+}

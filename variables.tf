@@ -387,6 +387,52 @@ variable "storage_retention_days" {
   }
 }
 
+variable "enable_filestore" {
+  description = "Optional. Set true to create a managed NFS share equivalent to the AWS EFS prerequisite."
+  type        = bool
+  default     = false
+}
+
+variable "filestore_location" {
+  description = "Conditional Filestore zone. Leave null to use <region>-b; must be set to a supported zone when enable_filestore=true."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.filestore_location == null ? true : can(regex("^[a-z][a-z0-9-]*[0-9]-[a-z]$", var.filestore_location))
+    error_message = "filestore_location must be null or a valid zonal location such as us-central1-b."
+  }
+}
+
+variable "filestore_tier" {
+  description = "Conditional Filestore tier. BASIC_HDD and BASIC_SSD are supported when enable_filestore=true."
+  type        = string
+  default     = "BASIC_HDD"
+  validation {
+    condition     = contains(["BASIC_HDD", "BASIC_SSD"], var.filestore_tier)
+    error_message = "filestore_tier must be BASIC_HDD or BASIC_SSD."
+  }
+}
+
+variable "filestore_capacity_gb" {
+  description = "Conditional Filestore share capacity in GiB. BASIC_HDD requires 1024-65433; BASIC_SSD requires 2560-65433."
+  type        = number
+  default     = 1024
+  validation {
+    condition     = var.filestore_capacity_gb == floor(var.filestore_capacity_gb) && var.filestore_capacity_gb >= 1024 && var.filestore_capacity_gb <= 65433
+    error_message = "filestore_capacity_gb must be a whole number between 1024 and 65433."
+  }
+}
+
+variable "filestore_allowed_cidrs" {
+  description = "Conditional NFS client CIDRs. Leave empty to allow only the configured subnet CIDRs."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for cidr in var.filestore_allowed_cidrs : can(cidrnetmask(cidr)) && cidr != "0.0.0.0/0"])
+    error_message = "filestore_allowed_cidrs must contain valid IPv4 CIDRs and cannot include 0.0.0.0/0."
+  }
+}
+
 variable "dns_zones" {
   description = "Optional managed zones. Keep {} for none; add keyed public/private zone objects only when Terraform should manage DNS."
   type = map(object({
@@ -397,6 +443,8 @@ variable "dns_zones" {
     force_destroy      = optional(bool, false)
     enable_dnssec      = optional(bool, true)
     labels             = optional(map(string), {})
+    parent_zone_name   = optional(string)
+    parent_project_id  = optional(string)
   }))
   default = {}
   validation {
@@ -406,6 +454,14 @@ variable "dns_zones" {
   validation {
     condition     = alltrue([for key in keys(var.dns_zones) : can(regex("^[a-z][a-z0-9-]*[a-z0-9]$|^[a-z]$", key))])
     error_message = "DNS zone keys must be lowercase GCP name components starting with a letter and ending with a letter or digit."
+  }
+  validation {
+    condition = alltrue([
+      for _, zone in var.dns_zones :
+      (zone.parent_zone_name == null || (zone.visibility == "public" && zone.parent_zone_name != "")) &&
+      (zone.parent_project_id == null || (zone.parent_zone_name != null && zone.parent_project_id != ""))
+    ])
+    error_message = "Parent-zone delegation requires a non-empty parent_zone_name on a public zone; parent_project_id requires parent_zone_name."
   }
 }
 

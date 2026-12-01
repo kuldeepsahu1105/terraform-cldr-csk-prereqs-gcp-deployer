@@ -16,6 +16,7 @@ The operational default reuses an existing GCP project, creates a custom-mode VP
 | Router / NAT | `<prefix>-<region>-{router,nat}` |
 | Bastion / tag / service account | `<prefix>-bastion`, `<prefix>-admin`, `<prefix>-deployer` |
 | Storage bucket | `<project-id>-<prefix>-artifacts` |
+| Filestore / share | `<prefix>-filestore`, `<prefix>-share` |
 | DNS managed zone | `<prefix>-<zone-key>` |
 | Credential bundle | `<prefix>-gcp-credentials.json` |
 | Prerequisites / cost report | `<prefix>-csk-prerequisites.json`, `<prefix>-cost-assumptions.md` |
@@ -41,7 +42,7 @@ Before running Terraform:
 - [ ] Confirm `create_project`; creating a project additionally requires `billing_account` and exactly one of `organization_id` or `folder_id`. Omit optional IDs with literal `null`, not `""`.
 - [ ] Review `create_vpc`, `enable_cloud_nat`, `enable_iap_ssh`, `enable_admin_ingress`, and `enable_bastion`. Reusing resources requires additional inputs in the [workflow checklists](docs/README-full-reference.md#before-running-edit-and-verify-inputs).
 - [ ] Review `create_service_account`, `service_account_project_roles`, `create_service_account_key`, and `write_local_credential_bundle`. The last two default to **true** and create persistent secrets; explicitly set both false for the recommended keyless posture and configure approved `workload_identity_principals`.
-- [ ] Confirm `enable_storage`, `dns_zones`, and `enable_hosted_ccf_registration` are intentional. Hosted registration stays off unless a verified contract and all conditional inputs are available.
+- [ ] Confirm `enable_storage`, `enable_filestore`, `dns_zones`, and `enable_hosted_ccf_registration` are intentional. Filestore is separately billed and off by default; hosted registration stays off unless a verified contract and all conditional inputs are available.
 - [ ] Arrange caller authentication and protected state/credential handling. The downstream service account this module creates is not automatically the identity running Terraform.
 
 For local caller authentication with Application Default Credentials (ADC), replace `MY_PROJECT` below with the approved quota project (normally the target project):
@@ -75,7 +76,7 @@ Do not proceed on errors or failed-check warnings. `plan` contacts GCP but does 
 - Create or reuse a VPC and any mix of created/reused regional subnets.
 - Optional Cloud Router/Cloud NAT for private egress.
 - Restricted firewall policy, IAP SSH, OS Login, and optional private bastion.
-- Optional regional GCS storage and Cloud DNS public/private zones.
+- Optional regional GCS storage, managed NFS Filestore, and Cloud DNS public/private zones with optional parent-zone delegation.
 - Created or reused service account with explicitly configured project roles and optional workload-identity principals.
 - Non-secret `generated/<prefix>-csk-prerequisites.json` and `generated/<prefix>-cost-assumptions.md`.
 - Mode-0600 local credential bundle for operational handoff; default on and gitignored, with an explicit recommended WIF/no-key opt-out.
@@ -103,6 +104,31 @@ subnets = {
 ```
 
 The executing identity needs permission to read the reused network and subnets, and appropriate Shared VPC permissions when the network belongs to a host project.
+
+## Shared NFS storage
+
+Optional Filestore provides managed NFS storage corresponding to the AWS deployer's EFS option. It is disabled by default because it is a separately billed service. When enabled, it uses the configured VPC, allows NFS clients only from configured subnet CIDRs plus any explicit `filestore_allowed_cidrs`, and enables root squashing. Choose `BASIC_HDD` (at least 1024 GiB) or `BASIC_SSD` (at least 2560 GiB); verify zone availability and pricing before planning.
+
+## CCF Cloud DNS record sync
+
+[`scripts/ccf-dns/sync-records.sh`](scripts/ccf-dns/sync-records.sh) is an operator-run helper for the CCF service CNAMEs in matching public and private Cloud DNS zones. It does not create zones or run from Terraform. Use an existing Terraform-managed zone if desired, but keep DNS record ownership clear: Terraform and this script must not manage the same recordsets.
+
+The script defaults to a dry run, resolves zones by exact domain and visibility (or accepts explicit zone names), and preflights both zones before writing. It refuses to overwrite a record of another type. Cloud DNS does not provide Route 53's A-alias behavior, so the GCP helper creates CNAMEs to a load-balancer DNS name instead; it does not accept a target IP address.
+
+```bash
+bash scripts/ccf-dns/sync-records.sh \
+  --project PROJECT_ID \
+  --base-domain csk.example.com \
+  --target LOAD_BALANCER_DNS_NAME
+# Review the planned CNAME updates, then explicitly apply:
+bash scripts/ccf-dns/sync-records.sh \
+  --project PROJECT_ID \
+  --base-domain csk.example.com \
+  --target LOAD_BALANCER_DNS_NAME \
+  --apply
+```
+
+The active `gcloud` identity needs Cloud DNS record-set read and change permissions in both zones. Use `--record LABEL` to replace the default CCF record list and `--public-zone` / `--private-zone` to select explicitly named zones.
 
 ## CCF cloud credential prerequisites
 
@@ -138,6 +164,7 @@ terraform fmt -check -recursive
 terraform init -backend=false
 terraform validate
 terraform test
+bash tests/cloud_dns_sync.sh
 ./scripts/check-sensitive-artifacts.sh
 # Optional, when pre-commit and its hook dependencies are installed:
 pre-commit run --all-files

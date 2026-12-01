@@ -35,7 +35,8 @@ Replace uppercase placeholders such as `PROJECT`, `NETWORK`, `REGION`, `SUBNET`,
 - [ ] **Create/reuse downstream identity:** default `create_service_account = true` requires `existing_service_account_email = null`; `service_account_id` is an optional name override. To reuse, set `create_service_account = false`, provide `existing_service_account_email`, and explicitly set both `create_service_account_key = false` and `write_local_credential_bundle = false`. In either mode, review `service_account_project_roles`: it defaults to `[]`, and no project role matrix is invented for CCF. Populate only from authenticated product requirements.
 - [ ] **Choose credential strategy deliberately:** operational defaults `create_service_account_key = true` and `write_local_credential_bundle = true` create a private key in state and a local sensitive bundle, and require a newly created service account. Recommended production keyless mode sets both false and supplies approved `workload_identity_principals` (`principal://` or `principalSet://` members) where applicable. These grants do not create a WIF pool/provider or configure the caller's credentials. `credential_bundle_filename` optionally overrides the basename and must end in `.json`; preserve protection of the resulting path.
 - [ ] **Optional storage:** `enable_storage = false` by default. If enabled, verify optional `storage_bucket_name` (globally unique; default derived from project/prefix), `storage_retention_days`, and `storage_force_destroy` (keep false unless deletion of non-empty buckets is explicitly intended). The downstream identity gets `roles/storage.objectAdmin` on that bucket. This predefined role includes `storage.multipartUploads.list`, the GCS equivalent of AWS `s3:ListBucketMultipartUploads`.
-- [ ] **Optional DNS:** `dns_zones = {}` creates no zones. For each configured zone key, set `dns_name` with a trailing dot and review `visibility` (`private` by default, or `public`), `network_self_links` (private zones default to this deployment's VPC), `enable_dnssec` (public zones), `description`, `labels`, and `force_destroy`. Public zones need external registrar/parent-zone delegation; Terraform does not perform it here.
+- [ ] **Optional shared NFS:** `enable_filestore = false` by default. When enabled, verify `filestore_location` (defaults to `<region>-b`), `filestore_tier` (`BASIC_HDD` or `BASIC_SSD`), and `filestore_capacity_gb` (minimum 1024 GiB for HDD or 2560 GiB for SSD). NFS access is limited to configured subnet CIDRs plus optional `filestore_allowed_cidrs`; never use `0.0.0.0/0`. Filestore is separately billed and requires a supported zone.
+- [ ] **Optional DNS:** `dns_zones = {}` creates no zones. For each configured zone key, set `dns_name` with a trailing dot and review `visibility` (`private` by default, or `public`), `network_self_links` (private zones default to this deployment's VPC), `enable_dnssec` (public zones), `description`, `labels`, and `force_destroy`. To manage a public child-zone delegation, set `parent_zone_name` and optionally `parent_project_id`; the caller needs record-set permissions in the parent project. With `enable_required_apis = false`, enable Cloud DNS API in the parent project yourself.
 - [ ] **Output files:** review `write_artifacts` (true) and `artifacts_directory` (`"generated"`). `write_artifacts = false` disables only non-secret prerequisite/cost files, not the credential bundle; control that separately with `write_local_credential_bundle`. If overriding the directory or credential filename, arrange ignore rules and secure storage explicitly; custom paths are not necessarily covered by `.gitignore`.
 - [ ] **Self-managed versus hosted CCF:** for the normal self-managed path keep `enable_hosted_ccf_registration = false`; robot credentials and hosted transport settings are not required. For hosted paths complete the next checklist before enabling the feature.
 
@@ -89,6 +90,7 @@ After editing inputs and arranging authentication, run from the repository root:
 terraform fmt -check -recursive
 terraform init -backend=false
 terraform validate
+bash tests/cloud_dns_sync.sh
 ./scripts/check-sensitive-artifacts.sh
 ```
 
@@ -115,7 +117,7 @@ Default patterns match the README naming table. Subnet and DNS logical keys must
 
 ## Project and API lifecycle
 
-Set `create_project=false` to reuse `project_id` (default). Set it true only with `billing_account` and exactly one of `organization_id` or `folder_id`. Project creation disables the insecure default network. Selected Google APIs are enabled unless `enable_required_apis=false`; disabling API management means an administrator must enable Compute Engine, IAM, Service Usage, and any selected DNS or Storage APIs.
+Set `create_project=false` to reuse `project_id` (default). Set it true only with `billing_account` and exactly one of `organization_id` or `folder_id`. Project creation disables the insecure default network. Selected Google APIs are enabled unless `enable_required_apis=false`; disabling API management means an administrator must enable Compute Engine, IAM, Service Usage, and any selected DNS, Storage, or Filestore APIs. Cross-project DNS delegation also needs Cloud DNS API enabled in the parent project.
 
 All optional IDs and credential inputs use literal `null` as the omission value. Empty strings are invalid and fail variable validation; in `.tfvars`, write `organization_id = null`, never `organization_id = ""`.
 
@@ -184,13 +186,17 @@ The feature defaults off. `manual` mode is the supported safe handoff until Clou
 
 ## Storage, DNS, and generated artifacts
 
-Optional storage is regional, private, uniform-access, versioned, and public-access-prevented. An optional retention policy can prevent early deletion. The downstream service account receives `roles/storage.objectAdmin` only on the bucket. At bucket scope this grants object administration and `storage.multipartUploads.create`, `storage.multipartUploads.abort`, `storage.multipartUploads.list`, and `storage.multipartUploads.listParts` for that bucket. `storage.multipartUploads.list` is the GCS equivalent of AWS `s3:ListBucketMultipartUploads`. The binding does not grant project-wide bucket administration, and no separate predefined list-only multipart-upload role is required.
+Optional object storage is regional, private, uniform-access, versioned, and public-access-prevented. An optional retention policy can prevent early deletion. The downstream service account receives `roles/storage.objectAdmin` only on the bucket. At bucket scope this grants object administration and `storage.multipartUploads.create`, `storage.multipartUploads.abort`, `storage.multipartUploads.list`, and `storage.multipartUploads.listParts` for that bucket. `storage.multipartUploads.list` is the GCS equivalent of AWS `s3:ListBucketMultipartUploads`. The binding does not grant project-wide bucket administration, and no separate predefined list-only multipart-upload role is required.
 
-Cloud DNS supports public and private zones. Public zones can enable DNSSEC and expose authoritative name servers for registrar or parent-zone delegation. Private zones attach to the configured VPC unless explicit network self-links are supplied.
+Optional Filestore is the managed NFS equivalent to the AWS deployer's EFS option. It is disabled by default, uses the deployment VPC, restricts NFS access to configured subnet CIDRs and explicit additional CIDRs, and enables root squashing. BASIC_HDD and BASIC_SSD have different minimum capacities and regional availability; review the planned capacity and current pricing.
 
-`generated/<prefix>-csk-prerequisites.json` contains only non-secret project, network, identity, storage, DNS, and feature metadata. `generated/<prefix>-cost-assumptions.md` identifies cost drivers rather than claiming static prices.
+Cloud DNS supports public and private zones. Public zones can enable DNSSEC and expose authoritative name servers for registrar or parent-zone delegation. Set `parent_zone_name` on a public zone to have Terraform create/update its NS record in that parent zone; `parent_project_id` targets a parent zone in another project. Private zones attach to the configured VPC unless explicit network self-links are supplied.
 
-Root outputs provide semantic deployment surfaces for the network/subnets/firewalls, regional NAT status, storage, DNS, identity IDs and role scopes, bastion/admin access, prerequisite/cost file paths, sensitive credential-bundle path, non-secret bundle status, and hosted CCF registration status.
+[`scripts/ccf-dns/sync-records.sh`](../scripts/ccf-dns/sync-records.sh) optionally syncs the default CCF hostnames as CNAMEs in matching public and private zones. It is operator-run, dry-run by default, and does not create zones. Unlike Route 53 A-alias records, Cloud DNS CNAMEs require a DNS target name and cannot target an IP address. Review the script's [usage and ownership boundary](../README.md#ccf-cloud-dns-record-sync) before using it.
+
+`generated/<prefix>-csk-prerequisites.json` contains only non-secret project, network, identity, object storage, Filestore, DNS, and feature metadata. `generated/<prefix>-cost-assumptions.md` identifies cost drivers rather than claiming static prices.
+
+Root outputs provide semantic deployment surfaces for the network/subnets/firewalls, regional NAT status, object and NFS storage, DNS zones/delegation, identity IDs and role scopes, bastion/admin access, prerequisite/cost file paths, sensitive credential-bundle path, non-secret bundle status, and hosted CCF registration status.
 
 ## Feature dependencies
 
@@ -198,6 +204,7 @@ Root outputs provide semantic deployment surfaces for the network/subnets/firewa
 - Existing VPC mode requires a network reference.
 - Reused subnet entries require self-links; created entries require valid CIDRs.
 - Bastion requires a configured subnet key.
+- Filestore requires at least one configured subnet CIDR and `BASIC_SSD` capacity of at least 2560 GiB.
 - Direct admin ingress requires restricted CIDRs.
 - Service-account key creation requires service-account creation.
 - Hosted CCF requires all CCF identity fields and exactly one GCP credential form.

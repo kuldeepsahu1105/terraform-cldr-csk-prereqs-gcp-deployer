@@ -11,6 +11,7 @@ output "resource_names" {
     network            = module.network.resource_names
     service_account_id = local.effective_service_account_id
     storage_bucket     = var.enable_storage ? try(module.storage[0].bucket_name, null) : null
+    filestore          = var.enable_filestore ? try(module.filestore[0].name, null) : null
     dns_zones          = { for key, zone in module.dns : key => zone.name }
     artifacts = {
       prerequisites    = "${var.prefix}-csk-prerequisites.json"
@@ -82,14 +83,28 @@ output "storage" {
   }
 }
 
+output "filestore" {
+  description = "Optional managed NFS share metadata and mount command."
+  value = var.enable_filestore ? {
+    name          = module.filestore[0].name
+    share_name    = module.filestore[0].share_name
+    location      = module.filestore[0].location
+    tier          = module.filestore[0].tier
+    capacity_gb   = module.filestore[0].capacity_gb
+    ip_addresses  = module.filestore[0].ip_addresses
+    mount_command = module.filestore[0].mount_command
+  } : null
+}
+
 output "dns_zones" {
   description = "Cloud DNS zone metadata and delegation name servers."
   value = {
     for key, zone in module.dns : key => {
-      name         = zone.name
-      dns_name     = zone.dns_name
-      visibility   = zone.visibility
-      name_servers = zone.name_servers
+      name            = zone.name
+      dns_name        = zone.dns_name
+      visibility      = zone.visibility
+      name_servers    = zone.name_servers
+      delegation_zone = zone.delegation_zone
     }
   }
 }

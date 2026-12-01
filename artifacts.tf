@@ -25,11 +25,18 @@ locals {
       bucket   = try(module.storage[0].bucket_name, null)
       iam_role = try(module.storage[0].service_account_iam_role, null)
     }
+    filestore = var.enable_filestore ? {
+      name         = module.filestore[0].name
+      share_name   = module.filestore[0].share_name
+      location     = module.filestore[0].location
+      ip_addresses = module.filestore[0].ip_addresses
+    } : null
     dns = {
       for key, zone in module.dns : key => {
-        dns_name     = zone.dns_name
-        visibility   = zone.visibility
-        name_servers = zone.name_servers
+        dns_name        = zone.dns_name
+        visibility      = zone.visibility
+        name_servers    = zone.name_servers
+        delegation_zone = zone.delegation_zone
       }
     }
     administration = {
@@ -106,6 +113,7 @@ locals {
   | Cloud NAT | ${var.enable_cloud_nat} | Gateway uptime, processed data, external IPs, and logging. |
   | Bastion VM | ${var.enable_bastion} | ${var.bastion_machine_type} compute, persistent disk, optional external IP, and egress. Prefer IAP without a public IP. |
   | Cloud Storage | ${var.enable_storage} | Regional stored bytes, operations, retrieval, lifecycle, and egress. |
+  | Filestore | ${var.enable_filestore} | ${var.filestore_tier}, ${var.filestore_capacity_gb} GiB NFS share; tier, location, and capacity drive charges. |
   | Cloud DNS | ${length(var.dns_zones) > 0} | Managed-zone monthly charges and query volume. |
   | Service-account keys | ${var.create_service_account_key} | No direct charge, but key custody and rotation increase operational risk. Prefer workload identity. |
 

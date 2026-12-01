@@ -35,6 +35,11 @@ run "safe_defaults" {
   }
 
   assert {
+    condition     = output.filestore == null
+    error_message = "Filestore must be disabled by default."
+  }
+
+  assert {
     condition     = output.hosted_ccf_registration_status == "disabled"
     error_message = "Hosted CCF registration must be disabled by default."
   }
@@ -108,6 +113,63 @@ run "storage_multipart_upload_prerequisite" {
   assert {
     condition     = output.storage.iam_role == "roles/storage.objectAdmin"
     error_message = "Storage must grant the bucket-scoped predefined role that includes storage.multipartUploads.list."
+  }
+}
+
+run "filestore_nfs_prerequisite" {
+  command = apply
+
+  variables {
+    project_id       = "example-csk-project"
+    enable_filestore = true
+    write_artifacts  = false
+  }
+
+  assert {
+    condition     = output.filestore.capacity_gb == 1024
+    error_message = "The optional NFS share must expose its configured Filestore capacity."
+  }
+
+  assert {
+    condition     = output.filestore.tier == "BASIC_HDD"
+    error_message = "The optional NFS share must use its selected Filestore tier."
+  }
+}
+
+run "reject_undersized_filestore_ssd" {
+  command = plan
+
+  variables {
+    project_id            = "example-csk-project"
+    enable_filestore      = true
+    filestore_tier        = "BASIC_SSD"
+    filestore_capacity_gb = 1024
+    write_artifacts       = false
+  }
+
+  expect_failures = [
+    terraform_data.filestore_configuration,
+  ]
+}
+
+run "dns_parent_zone_delegation" {
+  command = apply
+
+  variables {
+    project_id      = "example-csk-project"
+    write_artifacts = false
+    dns_zones = {
+      public = {
+        dns_name         = "csk.example.com."
+        visibility       = "public"
+        parent_zone_name = "example-com"
+      }
+    }
+  }
+
+  assert {
+    condition     = output.dns_zones.public.delegation_zone == "example-com"
+    error_message = "Public DNS zones must optionally publish their NS delegation in the configured parent zone."
   }
 }
 

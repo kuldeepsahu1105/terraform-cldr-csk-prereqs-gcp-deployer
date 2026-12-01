@@ -34,3 +34,14 @@ resource "google_dns_managed_zone" "this" {
     }
   }
 }
+
+resource "google_dns_record_set" "parent_delegation" {
+  count = var.parent_zone_name == null ? 0 : 1
+
+  project      = var.parent_project_id
+  managed_zone = var.parent_zone_name
+  name         = google_dns_managed_zone.this.dns_name
+  type         = "NS"
+  ttl          = 300
+  rrdatas      = google_dns_managed_zone.this.name_servers
+}

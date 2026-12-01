@@ -157,6 +157,14 @@ storage_retention_days = null
 ### storage_retention_days=null applies no retention lock.
 ### Keep storage_force_destroy=false for production.
 
+### OPTIONAL: Managed NFS share (GCP Filestore equivalent to AWS EFS).
+### Leave disabled unless downstream workloads require shared file storage.
+enable_filestore        = false
+filestore_location      = null
+filestore_tier          = "BASIC_HDD"
+filestore_capacity_gb   = 1024
+filestore_allowed_cidrs = []
+
 
 ## =============================================================================
 ## OPTIONAL CLOUD DNS
@@ -174,6 +182,8 @@ dns_zones = {
   #   dns_name      = "csk.example.com."
   #   visibility    = "public"
   #   enable_dnssec = true
+  #   parent_zone_name = "example-com"
+  #   # parent_project_id = "dns-host-project" # omit when in project_id
   # }
 }
 

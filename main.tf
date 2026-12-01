@@ -20,6 +20,14 @@ resource "google_project_service" "required" {
   depends_on = [google_project.this]
 }
 
+resource "google_project_service" "dns_parent" {
+  for_each = var.enable_required_apis ? local.dns_parent_projects : toset([])
+
+  project            = each.value
+  service            = "dns.googleapis.com"
+  disable_on_destroy = false
+}
+
 module "network" {
   source = "./modules/network"
 
@@ -84,6 +92,28 @@ module "storage" {
   depends_on = [google_project_service.required]
 }
 
+module "filestore" {
+  source = "./modules/filestore"
+  count  = var.enable_filestore ? 1 : 0
+
+  project_id  = var.project_id
+  prefix      = var.prefix
+  location    = coalesce(var.filestore_location, "${var.region}-b")
+  tier        = var.filestore_tier
+  capacity_gb = var.filestore_capacity_gb
+  network     = module.network.network_self_link
+  allowed_cidrs = distinct(concat(
+    module.network.internal_source_cidrs,
+    tolist(var.filestore_allowed_cidrs)
+  ))
+  labels = local.common_labels
+
+  depends_on = [
+    google_project_service.required,
+    terraform_data.filestore_configuration,
+  ]
+}
+
 module "dns" {
   source   = "./modules/dns"
   for_each = var.dns_zones
@@ -97,8 +127,13 @@ module "dns" {
   force_destroy      = each.value.force_destroy
   enable_dnssec      = each.value.enable_dnssec
   labels             = merge(each.value.labels, local.common_labels)
+  parent_zone_name   = each.value.parent_zone_name
+  parent_project_id  = each.value.parent_project_id
 
-  depends_on = [google_project_service.required]
+  depends_on = [
+    google_project_service.required,
+    google_project_service.dns_parent,
+  ]
 }
 
 module "hosted_ccf_registration" {
@@ -166,6 +201,26 @@ resource "terraform_data" "identity_configuration" {
     precondition {
       condition     = !var.write_local_credential_bundle || (var.create_service_account && var.create_service_account_key)
       error_message = "write_local_credential_bundle requires create_service_account=true and create_service_account_key=true."
+    }
+  }
+}
+
+resource "terraform_data" "filestore_configuration" {
+  count = var.enable_filestore ? 1 : 0
+
+  input = {
+    tier        = var.filestore_tier
+    capacity_gb = var.filestore_capacity_gb
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.filestore_tier != "BASIC_SSD" || var.filestore_capacity_gb >= 2560
+      error_message = "BASIC_SSD Filestore requires filestore_capacity_gb of at least 2560."
+    }
+    precondition {
+      condition     = length(module.network.internal_source_cidrs) > 0
+      error_message = "Filestore requires at least one configured subnet CIDR for NFS access."
     }
   }
 }

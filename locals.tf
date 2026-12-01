@@ -30,8 +30,14 @@ locals {
     ["compute.googleapis.com", "iam.googleapis.com", "serviceusage.googleapis.com"],
     length(var.workload_identity_principals) > 0 || nonsensitive(var.ccf_gcp_workload_identity != null) ? ["iamcredentials.googleapis.com"] : [],
     length(var.dns_zones) > 0 ? ["dns.googleapis.com"] : [],
-    var.enable_storage ? ["storage.googleapis.com"] : []
+    var.enable_storage ? ["storage.googleapis.com"] : [],
+    var.enable_filestore ? ["file.googleapis.com"] : []
   )))
+
+  dns_parent_projects = toset([
+    for zone in values(var.dns_zones) : zone.parent_project_id
+    if zone.parent_zone_name != null && zone.parent_project_id != null && zone.parent_project_id != var.project_id
+  ])
 
   project_dependency = var.create_project ? [google_project.this[0]] : []
 }
