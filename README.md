@@ -84,6 +84,8 @@ Do not proceed on errors or failed-check warnings. `plan` contacts GCP but does 
 
 See [the full reference](docs/README-full-reference.md) for per-workflow input checklists, source/generated file boundaries, security, credentials, and feature details. The [Terraform input/output reference](docs/terraform-reference.md) is generated from the module definitions.
 
+For the end-to-end automation, Google Cloud Console, and copy-paste `gcloud` procedures that provision the same default resource set, see the [deployment runbook](docs/deployment-runbook.md).
+
 ## Grafana dashboards
 
 The portable [Cloudera platform overview dashboard](dashboards/grafana/README.md) covers Kubernetes health, alerts, and CPU and memory usage.

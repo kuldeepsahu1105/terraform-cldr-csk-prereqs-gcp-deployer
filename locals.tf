@@ -29,6 +29,7 @@ locals {
   required_services = toset(compact(concat(
     ["compute.googleapis.com", "iam.googleapis.com", "serviceusage.googleapis.com"],
     length(var.workload_identity_principals) > 0 || nonsensitive(var.ccf_gcp_workload_identity != null) ? ["iamcredentials.googleapis.com"] : [],
+    var.enable_bastion && var.enable_iap_ssh ? ["iap.googleapis.com"] : [],
     length(var.dns_zones) > 0 ? ["dns.googleapis.com"] : [],
     var.enable_storage ? ["storage.googleapis.com"] : [],
     var.enable_filestore ? ["file.googleapis.com"] : []

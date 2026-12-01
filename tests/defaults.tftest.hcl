@@ -65,6 +65,21 @@ run "safe_defaults" {
   }
 }
 
+run "bastion_enables_iap_api" {
+  command = plan
+
+  variables {
+    project_id      = "example-csk-project"
+    enable_bastion  = true
+    write_artifacts = false
+  }
+
+  assert {
+    condition     = google_project_service.required["iap.googleapis.com"].service == "iap.googleapis.com"
+    error_message = "The IAP API must be enabled when an IAP-protected bastion is selected."
+  }
+}
+
 run "deterministic_long_names" {
   command = apply
 
