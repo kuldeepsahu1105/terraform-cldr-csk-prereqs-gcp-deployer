@@ -90,6 +90,7 @@ output "filestore" {
     share_name    = module.filestore[0].share_name
     location      = module.filestore[0].location
     tier          = module.filestore[0].tier
+    connect_mode  = module.filestore[0].connect_mode
     capacity_gb   = module.filestore[0].capacity_gb
     ip_addresses  = module.filestore[0].ip_addresses
     mount_command = module.filestore[0].mount_command

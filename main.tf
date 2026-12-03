@@ -96,12 +96,13 @@ module "filestore" {
   source = "./modules/filestore"
   count  = var.enable_filestore ? 1 : 0
 
-  project_id  = var.project_id
-  prefix      = var.prefix
-  location    = coalesce(var.filestore_location, "${var.region}-b")
-  tier        = var.filestore_tier
-  capacity_gb = var.filestore_capacity_gb
-  network     = module.network.network_self_link
+  project_id   = var.project_id
+  prefix       = var.prefix
+  location     = coalesce(var.filestore_location, "${var.region}-b")
+  tier         = var.filestore_tier
+  connect_mode = var.filestore_connect_mode
+  capacity_gb  = var.filestore_capacity_gb
+  network      = module.network.network_self_link
   allowed_cidrs = distinct(concat(
     module.network.internal_source_cidrs,
     tolist(var.filestore_allowed_cidrs)
@@ -217,6 +218,10 @@ resource "terraform_data" "filestore_configuration" {
     precondition {
       condition     = var.filestore_tier != "BASIC_SSD" || var.filestore_capacity_gb >= 2560
       error_message = "BASIC_SSD Filestore requires filestore_capacity_gb of at least 2560."
+    }
+    precondition {
+      condition     = module.network.network_project_id == var.project_id || var.filestore_connect_mode == "PRIVATE_SERVICE_ACCESS"
+      error_message = "Filestore in a service project using a Shared VPC requires PRIVATE_SERVICE_ACCESS and a host-managed private services access connection."
     }
     precondition {
       condition     = length(module.network.internal_source_cidrs) > 0

@@ -2,6 +2,8 @@
 
 Production-oriented Terraform for preparing Google Cloud resources used by the normal **CSK → self-managed CCF → AWC** path and, when an authenticated contract is available, hosted CCF direct AWC onboarding.
 
+See the [changelog](CHANGELOG.md) for notable project updates.
+
 The operational default reuses an existing GCP project, creates a custom-mode VPC with private regional subnets, enables Private Google Access and flow logs, provides Cloud NAT egress, creates the downstream service account and JSON key, writes a mode-`0600` local credential bundle, and exposes no direct administrative ingress. Every optional surface is feature-switched.
 
 ## Prefix-driven naming
@@ -16,7 +18,7 @@ The operational default reuses an existing GCP project, creates a custom-mode VP
 | Router / NAT | `<prefix>-<region>-{router,nat}` |
 | Bastion / tag / service account | `<prefix>-bastion`, `<prefix>-admin`, `<prefix>-deployer` |
 | Storage bucket | `<project-id>-<prefix>-artifacts` |
-| Filestore / share | `<prefix>-filestore`, `<prefix>-share` |
+| Filestore / share | `<prefix>-filestore`, `<prefix-with-underscores>_share` (share prefix truncated to 10 characters) |
 | DNS managed zone | `<prefix>-<zone-key>` |
 | Credential bundle | `<prefix>-gcp-credentials.json` |
 | Prerequisites / cost report | `<prefix>-csk-prerequisites.json`, `<prefix>-cost-assumptions.md` |
@@ -86,6 +88,8 @@ See [the full reference](docs/README-full-reference.md) for per-workflow input c
 
 For the end-to-end automation, Google Cloud Console, and copy-paste `gcloud` procedures that provision the same default resource set, see the [deployment runbook](docs/deployment-runbook.md).
 
+For Cloudera Cloud Factory's Shared VPC, JSON-key onboarding, scoped IAM, and Basic Filestore with private services access, use the [Shared VPC guide](docs/ccf-shared-vpc.md). The single-project defaults alone do not satisfy that CCF architecture.
+
 ## Grafana dashboards
 
 The portable [Cloudera platform overview dashboard](dashboards/grafana/README.md) covers Kubernetes health, alerts, and CPU and memory usage.
@@ -109,7 +113,7 @@ The executing identity needs permission to read the reused network and subnets, 
 
 ## Shared NFS storage
 
-Optional Filestore provides managed NFS storage corresponding to the AWS deployer's EFS option. It is disabled by default because it is a separately billed service. When enabled, it uses the configured VPC, allows NFS clients only from configured subnet CIDRs plus any explicit `filestore_allowed_cidrs`, and enables root squashing. Choose `BASIC_HDD` (at least 1024 GiB) or `BASIC_SSD` (at least 2560 GiB); verify zone availability and pricing before planning.
+Optional Filestore provides managed NFS storage corresponding to the AWS deployer's EFS option. It is disabled by default because it is a separately billed service. When enabled, it uses the configured VPC, allows NFS clients only from configured subnet CIDRs plus any explicit `filestore_allowed_cidrs`, and enables root squashing. Choose `BASIC_HDD` (at least 1024 GiB) or `BASIC_SSD` (at least 2560 GiB); verify zone availability and pricing before planning. For a service-project instance on Shared VPC, set `filestore_connect_mode = "PRIVATE_SERVICE_ACCESS"` and arrange host-owned private services access first. See the [Shared VPC guide](docs/ccf-shared-vpc.md) for a Cloudera/Google documentation conflict and replacement warnings.
 
 ## CCF Cloud DNS record sync
 
@@ -136,7 +140,7 @@ The active `gcloud` identity needs Cloud DNS record-set read and change permissi
 
 Choose a unique `ccf_cloud_credential_name`, the GCP `project_id`, and the service-account email output by this deployment. Operational defaults generate a JSON key and local bundle. Transfer it immediately through an approved secret channel, then rotate/revoke and securely delete it. Terraform-managed key material remains in state. Secret values are marked sensitive and are never emitted in normal outputs, non-secret generated JSON, or reports.
 
-Default project roles are empty because no authoritative public CCF GCP role matrix is available. Generated credentials have no project resource permissions until `service_account_project_roles` is explicitly configured from authenticated Cloudera product/partner documentation. Optional storage grants `roles/storage.objectAdmin` only on the created bucket. Google defines that predefined role to include `storage.multipartUploads.create`, `storage.multipartUploads.abort`, `storage.multipartUploads.list`, and `storage.multipartUploads.listParts`; `storage.multipartUploads.list` is the GCS equivalent of AWS `s3:ListBucketMultipartUploads`. The bucket binding does not grant project-wide bucket administration.
+Default project roles are empty. The [Cloudera preview role matrix](docs/ccf-shared-vpc.md#3-iam-scopes-and-review) lists service-project, billing, host, and optional roles but flags unresolved engineering questions; confirm the applicable roles before granting them. Optional storage grants `roles/storage.objectAdmin` only on the created bucket, including multipart-upload permissions; it does not grant project-wide bucket administration. The documented CCF Google credential form requires the raw service-account JSON key, not the Terraform wrapper; see the [handoff instructions](docs/ccf-shared-vpc.md#4-key-handoff-and-ccf-ui).
 
 ### Local credential bundle (operational default)
 

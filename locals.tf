@@ -32,7 +32,7 @@ locals {
     var.enable_bastion && var.enable_iap_ssh ? ["iap.googleapis.com"] : [],
     length(var.dns_zones) > 0 ? ["dns.googleapis.com"] : [],
     var.enable_storage ? ["storage.googleapis.com"] : [],
-    var.enable_filestore ? ["file.googleapis.com"] : []
+    var.enable_filestore ? ["file.googleapis.com", "servicenetworking.googleapis.com"] : []
   )))
 
   dns_parent_projects = toset([

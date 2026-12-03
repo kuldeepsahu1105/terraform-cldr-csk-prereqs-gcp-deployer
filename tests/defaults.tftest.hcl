@@ -116,6 +116,22 @@ run "deterministic_long_names" {
   }
 }
 
+run "filestore_long_share_name" {
+  command = apply
+
+  variables {
+    project_id       = "example-csk-project"
+    prefix           = "abcdefghij-klmnopqrstuv"
+    enable_filestore = true
+    write_artifacts  = false
+  }
+
+  assert {
+    condition     = output.filestore.share_name == "abcdefghij_share"
+    error_message = "Long prefixes must produce a valid Basic-tier share name no longer than 16 characters."
+  }
+}
+
 run "storage_multipart_upload_prerequisite" {
   command = apply
 
@@ -148,6 +164,79 @@ run "filestore_nfs_prerequisite" {
   assert {
     condition     = output.filestore.tier == "BASIC_HDD"
     error_message = "The optional NFS share must use its selected Filestore tier."
+  }
+
+  assert {
+    condition     = output.filestore.share_name == "cldr_csk_share"
+    error_message = "The Filestore share name must use valid characters and fit the Basic tier limit."
+  }
+
+  assert {
+    condition     = google_project_service.required["servicenetworking.googleapis.com"].service == "servicenetworking.googleapis.com"
+    error_message = "Filestore requires the Service Networking API in the service project."
+  }
+}
+
+run "shared_vpc_filestore_private_services_access" {
+  command = plan
+
+  variables {
+    project_id             = "example-csk-project"
+    create_vpc             = false
+    existing_network       = "projects/example-host-project/global/networks/shared-vpc"
+    enable_cloud_nat       = false
+    enable_filestore       = true
+    filestore_connect_mode = "PRIVATE_SERVICE_ACCESS"
+    write_artifacts        = false
+  }
+
+  assert {
+    condition     = module.filestore[0].connect_mode == "PRIVATE_SERVICE_ACCESS"
+    error_message = "Shared VPC Filestore must use private services access."
+  }
+}
+
+run "reject_shared_vpc_direct_peering" {
+  command = plan
+
+  variables {
+    project_id       = "example-csk-project"
+    create_vpc       = false
+    existing_network = "projects/example-host-project/global/networks/shared-vpc"
+    enable_cloud_nat = false
+    enable_filestore = true
+    write_artifacts  = false
+  }
+
+  expect_failures = [terraform_data.filestore_configuration]
+}
+
+run "reject_basic_filestore_psc" {
+  command = plan
+
+  variables {
+    project_id             = "example-csk-project"
+    enable_filestore       = true
+    filestore_connect_mode = "PRIVATE_SERVICE_CONNECT"
+    write_artifacts        = false
+  }
+
+  expect_failures = [var.filestore_connect_mode]
+}
+
+run "filestore_external_api_management" {
+  command = plan
+
+  variables {
+    project_id           = "example-csk-project"
+    enable_required_apis = false
+    enable_filestore     = true
+    write_artifacts      = false
+  }
+
+  assert {
+    condition     = length(google_project_service.required) == 0
+    error_message = "Disabling API management must also leave Service Networking to the operator."
   }
 }
 

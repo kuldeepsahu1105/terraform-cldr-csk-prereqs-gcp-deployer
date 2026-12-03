@@ -18,11 +18,12 @@ resource "google_filestore_instance" "this" {
   }
 
   networks {
-    network = var.network
-    modes   = ["MODE_IPV4"]
+    network      = var.network
+    modes        = ["MODE_IPV4"]
+    connect_mode = var.connect_mode
   }
 }
 
 locals {
-  share_name = trim(substr("${var.prefix}-share", 0, 16), "-")
+  share_name = "${trim(substr(replace(var.prefix, "-", "_"), 0, 10), "_")}_share"
 }

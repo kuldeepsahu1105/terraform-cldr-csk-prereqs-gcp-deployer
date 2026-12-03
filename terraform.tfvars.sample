@@ -162,6 +162,9 @@ storage_retention_days = null
 enable_filestore        = false
 filestore_location      = null
 filestore_tier          = "BASIC_HDD"
+### Shared VPC service-project instances require PRIVATE_SERVICE_ACCESS and
+### an existing host-managed private services access connection.
+filestore_connect_mode  = "DIRECT_PEERING"
 filestore_capacity_gb   = 1024
 filestore_allowed_cidrs = []
 

@@ -4,6 +4,8 @@ This runbook gives three ways to provision the same **default GCP resource set**
 
 The sample also creates a service-account key and a local credential bundle by default. That is an operational handoff choice, not a production recommendation. The [credential profile section](#credential-profile) explains how to select the same posture across deployment methods.
 
+For the CCF Shared VPC architecture, follow the separate [Shared VPC guide](ccf-shared-vpc.md); this default single-project profile is not equivalent to it.
+
 ## Deployment inputs
 
 Choose and review these values once. The sample values below are examples; replace the project ID and verify that both CIDRs are unused and non-overlapping in the target network environment.
@@ -27,7 +29,7 @@ Choose one before provisioning:
 | Profile | Terraform inputs | Console / CLI behavior |
 |---|---|---|
 | Sample parity (legacy key) | `create_service_account_key = true`, `write_local_credential_bundle = true` | Create one JSON key for the downstream service account and store it as a mode-`0600` local file. Console/CLI creates the raw Google key JSON, not Terraform's provider-neutral bundle or Terraform state. |
-| Recommended production (keyless) | Set both inputs to `false`; configure approved `workload_identity_principals` if using WIF | Do not create or download a key. Configure the external workload identity pool/provider and service-account impersonation under the organization's identity runbook. This repository does not create that pool/provider. |
+| Keyless, where the downstream consumer supports it | Set both inputs to `false`; configure approved `workload_identity_principals` if using WIF | Do not create or download a key. Configure the external workload identity pool/provider and service-account impersonation under the organization's identity runbook. This repository does not create that pool/provider. The current documented CCF Google credential form requires a JSON key. |
 
 Do not create both a long-lived key and WIF merely for convenience. Service-account keys are secrets, and Terraform-managed keys are retained in state. Never add keys, state, saved plans, or credential bundles to Git or CI logs.
 
@@ -322,13 +324,14 @@ gcloud storage buckets add-iam-policy-binding "gs://${BUCKET_NAME}" \
   --role=roles/storage.objectAdmin
 ```
 
-**Filestore:** NFS export options require a `--flags-file`. This example matches the sample's two subnet CIDRs, BASIC_HDD minimum capacity, read/write access, and root squash. Change the zone only after confirming Filestore availability and capacity limits.
+**Filestore:** NFS export options require a `--flags-file`. This example matches the sample's two subnet CIDRs, BASIC_HDD minimum capacity, read/write access, and root squash. Change the zone only after confirming Filestore availability and capacity limits. This example uses the sample prefix; set `SHARE_NAME` to the Terraform-computed share name for other prefixes.
 
 ```bash
+SHARE_NAME="cldr_csk_share"
 cat > /tmp/filestore-flags.json <<EOF
 {
   "--file-share": {
-    "name": "${PREFIX}-share",
+    "name": "${SHARE_NAME}",
     "capacity": "1024",
     "nfs-export-options": [{
       "ip-ranges": ["${CIDR_CSK}", "${CIDR_SERVICES}"],

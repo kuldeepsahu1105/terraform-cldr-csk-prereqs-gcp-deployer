@@ -14,6 +14,10 @@ variable "tier" {
   type = string
 }
 
+variable "connect_mode" {
+  type = string
+}
+
 variable "capacity_gb" {
   type = number
 }

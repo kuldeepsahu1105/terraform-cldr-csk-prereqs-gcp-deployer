@@ -2,6 +2,10 @@ output "network_self_link" {
   value = local.network_self_link
 }
 
+output "network_project_id" {
+  value = local.network_project_id
+}
+
 output "subnet_self_links" {
   value = local.subnet_self_links
 }

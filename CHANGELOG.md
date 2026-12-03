@@ -1,0 +1,23 @@
+# Changelog
+
+Notable changes to this project are recorded here.
+
+## Unreleased
+
+### Added
+
+- Added optional Filestore NFS support, Cloud DNS child-zone delegation, and a dry-run-first Cloud DNS CNAME synchronization helper.
+- Added deployment guidance for Terraform automation, Google Cloud Console, and `gcloud`.
+- Added a Cloudera Cloud Factory Shared VPC guide covering host/service project boundaries, IAM scopes, JSON-key handoff, and Filestore connectivity.
+
+### Changed
+
+- Added Filestore connection-mode configuration for Shared VPC service-project deployments using Private Services Access; enable the Service Networking API when Filestore is selected.
+- Updated Filestore share names to use valid Basic-tier characters and length.
+- Enabled the IAP API automatically when both the bastion and IAP SSH are enabled.
+
+### Security and operations
+
+- Kept host-project, billing-account, and folder IAM grants outside the deployer; document them for their respective administrators rather than applying broad roles automatically.
+- Documented that the current CCF Google credential flow expects the raw service-account JSON key, while the Terraform credential bundle is a wrapper.
+- Documented the mismatch between the supplied Cloudera Filestore PSC requirement and Google's Basic-tier connectivity support; the implementation uses Basic with Private Services Access for Shared VPC.

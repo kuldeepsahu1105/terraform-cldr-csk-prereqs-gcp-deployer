@@ -336,7 +336,7 @@ variable "service_account_project_roles" {
 }
 
 variable "create_service_account_key" {
-  description = "Operational default creates a JSON key. Set false together with write_local_credential_bundle=false for the recommended WIF/no-key posture."
+  description = "Operational default creates a JSON key. Set false together with write_local_credential_bundle=false for WIF when the downstream consumer supports it; the documented CCF Google credential form requires a JSON key."
   type        = bool
   default     = true
 }
@@ -410,6 +410,16 @@ variable "filestore_tier" {
   validation {
     condition     = contains(["BASIC_HDD", "BASIC_SSD"], var.filestore_tier)
     error_message = "filestore_tier must be BASIC_HDD or BASIC_SSD."
+  }
+}
+
+variable "filestore_connect_mode" {
+  description = "Filestore network connection mode. Use PRIVATE_SERVICE_ACCESS for a service-project instance on a Shared VPC; the host administrator must establish private services access first."
+  type        = string
+  default     = "DIRECT_PEERING"
+  validation {
+    condition     = contains(["DIRECT_PEERING", "PRIVATE_SERVICE_ACCESS"], var.filestore_connect_mode)
+    error_message = "filestore_connect_mode must be DIRECT_PEERING or PRIVATE_SERVICE_ACCESS; Basic tiers do not support Private Service Connect."
   }
 }
 

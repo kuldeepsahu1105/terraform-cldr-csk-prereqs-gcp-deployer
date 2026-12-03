@@ -29,6 +29,7 @@ locals {
       name         = module.filestore[0].name
       share_name   = module.filestore[0].share_name
       location     = module.filestore[0].location
+      connect_mode = module.filestore[0].connect_mode
       ip_addresses = module.filestore[0].ip_addresses
     } : null
     dns = {

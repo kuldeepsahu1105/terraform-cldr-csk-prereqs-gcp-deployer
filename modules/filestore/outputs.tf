@@ -14,6 +14,10 @@ output "tier" {
   value = google_filestore_instance.this.tier
 }
 
+output "connect_mode" {
+  value = google_filestore_instance.this.networks[0].connect_mode
+}
+
 output "capacity_gb" {
   value = google_filestore_instance.this.file_shares[0].capacity_gb
 }
