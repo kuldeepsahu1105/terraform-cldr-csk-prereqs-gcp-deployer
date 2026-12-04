@@ -40,7 +40,7 @@ locals {
     if zone.parent_zone_name != null && zone.parent_project_id != null && zone.parent_project_id != var.project_id
   ])
 
-  ccf_dns_name = var.dns_base_domain == null ? null : "ccfgcp.${var.prefix}.${trimsuffix(var.dns_base_domain, ".")}."
+  ccf_dns_name = var.dns_base_domain == null ? null : "${var.prefix}.${trimsuffix(var.dns_base_domain, ".")}."
   ccf_dns_visibilities = {
     for visibility, enabled in {
       public  = var.enable_ccf_public_dns

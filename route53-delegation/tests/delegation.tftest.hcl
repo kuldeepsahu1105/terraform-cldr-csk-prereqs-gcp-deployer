@@ -11,7 +11,7 @@ variables {
   aws_account_id               = "123456789012"
   aws_region                   = "us-east-1"
   parent_zone_id               = "Z123456789"
-  child_dns_name               = "ccfgcp.example.example.com."
+  child_dns_name               = "example.example.com."
   name_servers                 = ["ns1.example.net.", "ns2.example.net."]
   confirm_no_existing_ns_or_ds = true
 }
@@ -19,7 +19,7 @@ variables {
 run "creates_explicit_delegation" {
   command = plan
   assert {
-    condition     = aws_route53_record.delegation.type == "NS" && aws_route53_record.delegation.name == "ccfgcp.example.example.com." && !aws_route53_record.delegation.allow_overwrite && toset(aws_route53_record.delegation.records) == toset(var.name_servers)
+    condition     = aws_route53_record.delegation.type == "NS" && aws_route53_record.delegation.name == "example.example.com." && !aws_route53_record.delegation.allow_overwrite && toset(aws_route53_record.delegation.records) == toset(var.name_servers)
     error_message = "Delegation must use the exact child and nameservers without overwriting existing records."
   }
 }

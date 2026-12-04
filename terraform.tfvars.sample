@@ -181,7 +181,8 @@ filestore_allowed_cidrs = []
 ## =============================================================================
 
 ### REQUIRED unless both flags are false: set the parent DNS domain you own.
-### Both default zones use ccfgcp.<prefix>.<dns_base_domain>.
+### Both default zones use <prefix>.<dns_base_domain>.
+### Existing ccfgcp.<prefix>.<dns_base_domain> zones require migration; see README.
 dns_base_domain        = null
 enable_ccf_public_dns  = true
 enable_ccf_private_dns = true

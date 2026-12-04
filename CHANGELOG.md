@@ -12,6 +12,7 @@ Notable changes to this project are recorded here.
 
 ### Changed
 
+- Default CCF zone DNS names now use `<prefix>.<dns_base_domain>` instead of `ccfgcp.<prefix>.<dns_base_domain>`. Existing zones require a reviewed replacement and DNS migration; see the README.
 - Added Filestore connection-mode configuration for Shared VPC service-project deployments using Private Services Access; enable the Service Networking API when Filestore is selected.
 - Updated Filestore share names to use valid Basic-tier characters and length.
 - Enabled the IAP API automatically when both the bastion and IAP SSH are enabled.

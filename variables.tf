@@ -486,12 +486,12 @@ variable "enable_ccf_private_dns" {
 }
 
 variable "dns_base_domain" {
-  description = "Parent DNS domain for ccfgcp.<prefix>.<base-domain>; required when either CCF DNS zone is enabled."
+  description = "Parent DNS domain for <prefix>.<base-domain>; required when either CCF DNS zone is enabled."
   type        = string
   default     = null
   validation {
     condition = var.dns_base_domain == null ? true : (
-      length(var.dns_base_domain) <= 228 &&
+      length(trimsuffix(var.dns_base_domain, ".")) <= 253 &&
       alltrue([for label in split(".", trimsuffix(var.dns_base_domain, ".")) :
         length(label) <= 63 && can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", label))
       ]) &&

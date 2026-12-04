@@ -56,7 +56,7 @@ run "safe_defaults" {
   }
 
   assert {
-    condition     = output.ccf_dns_zones.public.dns_name == "ccfgcp.cldr-csk.example.com." && output.ccf_dns_zones.private.dns_name == "ccfgcp.cldr-csk.example.com."
+    condition     = output.ccf_dns_zones.public.dns_name == "cldr-csk.example.com." && output.ccf_dns_zones.private.dns_name == "cldr-csk.example.com."
     error_message = "Both default CCF zones must use the prefix-derived DNS name."
   }
 
@@ -113,7 +113,7 @@ run "ccf_dns_flags_and_fqdn" {
   }
 
   assert {
-    condition     = length(output.ccf_dns_zones) == 1 && output.ccf_dns_zones.public.dns_name == "ccfgcp.test-team.example.org."
+    condition     = length(output.ccf_dns_zones) == 1 && output.ccf_dns_zones.public.dns_name == "test-team.example.org."
     error_message = "Disabling private DNS must leave the public zone and normalize a trailing dot."
   }
 }
@@ -175,6 +175,35 @@ run "ccf_dns_invalid_domain" {
   }
 
   expect_failures = [var.dns_base_domain]
+}
+
+run "ccf_dns_maximum_name_length" {
+  command = plan
+
+  variables {
+    project_id      = "example-csk-project"
+    prefix          = "abc"
+    dns_base_domain = join(".", [for n in [63, 63, 63, 57] : join("", [for i in range(n) : "a"])])
+    write_artifacts = false
+  }
+
+  assert {
+    condition     = length(local.ccf_dns_name) == 254
+    error_message = "A 253-character DNS name, excluding the trailing dot, must be accepted."
+  }
+}
+
+run "ccf_dns_name_too_long" {
+  command = plan
+
+  variables {
+    project_id      = "example-csk-project"
+    prefix          = "abc"
+    dns_base_domain = join(".", [for n in [63, 63, 63, 58] : join("", [for i in range(n) : "a"])])
+    write_artifacts = false
+  }
+
+  expect_failures = [terraform_data.ccf_dns_configuration]
 }
 
 run "ccf_dns_conflicting_zone_key" {
