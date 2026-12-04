@@ -124,6 +124,8 @@ Set `dns_base_domain` to an owned lowercase parent domain, with or without a tra
 
 Route 53 delegation is not automatic. An optional [independent Terraform root](route53-delegation/README.md) can create the public child NS record in an explicitly selected AWS account and parent zone, using the GCP public zone's output name servers. It requires operator inspection of existing NS and DS records and does not adopt existing records. Alternatively, a DNS owner can delegate manually. The default CCF public zone does not enable DNSSEC; stale DS records can break resolution. Verify resolution after propagation. Before replacing or destroying the public zone, coordinate delegation updates or removal in the separate Route 53 state; the GCP root cannot remove it.
 
+Using the same prefix and parent domain on multiple clouds yields the same child name. Independent public zones cannot each own that same parent NS delegation; use distinct prefixes or an explicitly coordinated shared DNS ownership strategy.
+
 ## Optional targeted ingress
 
 `enable_targeted_ingress` defaults to false. When enabled, supply nonempty `targeted_ingress_source_cidrs` (restricted IPv4 CIDRs; `/0` is rejected) and enable at least one target: this module's bastion or Filestore, or VMs selected with `targeted_ingress_target_tags`. For the bastion it creates a VPC rule allowing **all IP protocols and ports** from those CIDRs to its dedicated service account. Any other VM using that service account is also selected; do not reuse it. Tagged VM rules select every VM with a supplied tag across the VPC, not a subnet. Review all affected VMs and Shared VPC host permissions before applying.
