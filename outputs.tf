@@ -34,11 +34,12 @@ output "subnet_self_links" {
 output "network" {
   description = "Network, subnet, firewall, and NAT metadata."
   value = {
-    self_link        = module.network.network_self_link
-    subnets          = module.network.subnet_self_links
-    firewall_rules   = module.network.firewall_rule_names
-    nat              = module.network.nat
-    targeted_ingress = module.network.targeted_ingress
+    self_link                = module.network.network_self_link
+    subnets                  = module.network.subnet_self_links
+    firewall_rules           = module.network.firewall_rule_names
+    nat                      = module.network.nat
+    targeted_ingress         = module.network.targeted_ingress
+    bastion_targeted_ingress = module.network.bastion_targeted_ingress
   }
 }
 

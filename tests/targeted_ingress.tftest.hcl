@@ -38,6 +38,46 @@ run "explicit_tagged_ingress" {
   }
 }
 
+run "managed_bastion_and_filestore" {
+  command = apply
+  variables {
+    enable_targeted_ingress       = true
+    enable_bastion                = true
+    enable_filestore              = true
+    targeted_ingress_source_cidrs = ["192.0.2.0/24"]
+  }
+  override_resource {
+    target = module.network.google_service_account.bastion[0]
+    values = {
+      email = "example-bastion@example-csk-project.iam.gserviceaccount.com"
+    }
+  }
+  assert {
+    condition = (
+      output.network.targeted_ingress == null &&
+      toset(output.network.bastion_targeted_ingress.source_ranges) == toset(["192.0.2.0/24"]) &&
+      toset(output.network.bastion_targeted_ingress.target_service_accounts) == toset(["example-bastion@example-csk-project.iam.gserviceaccount.com"])
+    )
+    error_message = "The managed bastion rule must target only its dedicated service account and selected CIDRs."
+  }
+  assert {
+    condition     = contains(module.filestore[0].nfs_allowed_cidrs, "192.0.2.0/24")
+    error_message = "The selected source CIDR must reach the managed Filestore NFS export policy."
+  }
+}
+
+run "filestore_not_expanded_when_disabled" {
+  command = apply
+  variables {
+    enable_filestore              = true
+    targeted_ingress_source_cidrs = ["192.0.2.0/24"]
+  }
+  assert {
+    condition     = !contains(module.filestore[0].nfs_allowed_cidrs, "192.0.2.0/24") && output.network.bastion_targeted_ingress == null
+    error_message = "Without opt-in no additional NFS export or bastion ingress may be created."
+  }
+}
+
 run "missing_selector" {
   command = plan
   variables {

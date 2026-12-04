@@ -15,11 +15,19 @@ output "internal_source_cidrs" {
 }
 
 output "targeted_ingress" {
-  value = var.enable_targeted_ingress ? {
+  value = var.enable_targeted_ingress && length(var.targeted_ingress_target_tags) > 0 ? {
     name          = google_compute_firewall.targeted_ingress[0].name
     source_ranges = google_compute_firewall.targeted_ingress[0].source_ranges
     target_tags   = google_compute_firewall.targeted_ingress[0].target_tags
     allow         = google_compute_firewall.targeted_ingress[0].allow
+  } : null
+}
+
+output "bastion_targeted_ingress" {
+  value = var.enable_targeted_ingress && var.enable_bastion ? {
+    name                    = google_compute_firewall.bastion_targeted_ingress[0].name
+    source_ranges           = google_compute_firewall.bastion_targeted_ingress[0].source_ranges
+    target_service_accounts = google_compute_firewall.bastion_targeted_ingress[0].target_service_accounts
   } : null
 }
 
@@ -28,6 +36,7 @@ output "firewall_rule_names" {
     try(google_compute_firewall.internal[0].name, null),
     try(google_compute_firewall.admin[0].name, null),
     try(google_compute_firewall.targeted_ingress[0].name, null),
+    try(google_compute_firewall.bastion_targeted_ingress[0].name, null),
     try(google_compute_firewall.iap_ssh[0].name, null),
   ])
 }
@@ -51,6 +60,7 @@ output "resource_names" {
       try(google_compute_firewall.internal[0].name, null),
       try(google_compute_firewall.admin[0].name, null),
       try(google_compute_firewall.targeted_ingress[0].name, null),
+      try(google_compute_firewall.bastion_targeted_ingress[0].name, null),
       try(google_compute_firewall.iap_ssh[0].name, null),
     ])
     routers                    = { for region, router in google_compute_router.this : region => router.name }

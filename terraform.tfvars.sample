@@ -92,9 +92,9 @@ enable_admin_ingress = false
 admin_source_cidrs = []
 admin_ports        = [22]
 
-### OPTIONAL and default off: all IP protocols and ports from restricted IPv4
-### CIDRs to existing VMs bearing explicitly selected network tags.
-### Tags are not assigned here; this is VPC-wide tag selection, not subnet scope.
+### OPTIONAL and default off: restricted IPv4 CIDRs apply to the created
+### bastion (all protocols) and Filestore (read-write NFS exports).
+### Optional VM tags select additional VPC-wide targets, not a subnet.
 enable_targeted_ingress       = false
 targeted_ingress_source_cidrs = []
 targeted_ingress_target_tags  = []

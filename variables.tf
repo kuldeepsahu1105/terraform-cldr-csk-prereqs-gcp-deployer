@@ -224,7 +224,7 @@ variable "admin_source_cidrs" {
 }
 
 variable "enable_targeted_ingress" {
-  description = "Opt in to all-protocol ingress from specified CIDRs to explicitly tagged VMs."
+  description = "Opt in to specified CIDRs for the created bastion, Filestore NFS exports, and explicitly tagged VMs."
   type        = bool
   default     = false
 }

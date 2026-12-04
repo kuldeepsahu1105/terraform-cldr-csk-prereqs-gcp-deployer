@@ -80,7 +80,7 @@
 | <a name="input_enable_bastion"></a> [enable\_bastion](#input\_enable\_bastion) | Optional. Set true to create a private administration VM; then review bastion subnet, zone, OS Login, and users. | `bool` | `false` | no |
 | <a name="input_enable_ccf_private_dns"></a> [enable\_ccf\_private\_dns](#input\_enable\_ccf\_private\_dns) | Create the CCF private Cloud DNS zone attached to the selected VPC. | `bool` | `true` | no |
 | <a name="input_enable_ccf_public_dns"></a> [enable\_ccf\_public\_dns](#input\_enable\_ccf\_public\_dns) | Create the CCF public Cloud DNS zone. | `bool` | `true` | no |
-| <a name="input_enable_targeted_ingress"></a> [enable\_targeted\_ingress](#input\_enable\_targeted\_ingress) | Opt in to all-protocol ingress from specified CIDRs to explicitly tagged VMs. | `bool` | `false` | no |
+| <a name="input_enable_targeted_ingress"></a> [enable\_targeted\_ingress](#input\_enable\_targeted\_ingress) | Opt in to specified CIDRs for the created bastion, Filestore NFS exports, and explicitly tagged VMs. | `bool` | `false` | no |
 | <a name="input_enable_cloud_nat"></a> [enable\_cloud\_nat](#input\_enable\_cloud\_nat) | Keep true for managed private egress. Set false only when another egress path already exists. | `bool` | `true` | no |
 | <a name="input_enable_filestore"></a> [enable\_filestore](#input\_enable\_filestore) | Optional. Set true to create a managed NFS share equivalent to the AWS EFS prerequisite. | `bool` | `false` | no |
 | <a name="input_enable_hosted_ccf_registration"></a> [enable\_hosted\_ccf\_registration](#input\_enable\_hosted\_ccf\_registration) | Keep false until a verified hosted CCF API contract is available. When true, populate all required CCF and credential inputs. | `bool` | `false` | no |

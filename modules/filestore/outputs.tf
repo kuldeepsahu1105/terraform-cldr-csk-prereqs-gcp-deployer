@@ -2,6 +2,10 @@ output "name" {
   value = google_filestore_instance.this.name
 }
 
+output "nfs_allowed_cidrs" {
+  value = google_filestore_instance.this.file_shares[0].nfs_export_options[0].ip_ranges
+}
+
 output "share_name" {
   value = local.share_name
 }

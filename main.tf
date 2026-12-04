@@ -66,8 +66,8 @@ resource "terraform_data" "targeted_ingress_configuration" {
 
   lifecycle {
     precondition {
-      condition     = !var.enable_targeted_ingress || (length(var.targeted_ingress_source_cidrs) > 0 && length(var.targeted_ingress_target_tags) > 0)
-      error_message = "enable_targeted_ingress requires nonempty targeted_ingress_source_cidrs and targeted_ingress_target_tags."
+      condition     = !var.enable_targeted_ingress || (length(var.targeted_ingress_source_cidrs) > 0 && (length(var.targeted_ingress_target_tags) > 0 || var.enable_bastion || var.enable_filestore))
+      error_message = "enable_targeted_ingress requires source CIDRs and at least one target: explicit VM tags, an enabled bastion, or enabled Filestore."
     }
   }
 }
@@ -119,7 +119,8 @@ module "filestore" {
   network      = module.network.network_self_link
   allowed_cidrs = distinct(concat(
     module.network.internal_source_cidrs,
-    tolist(var.filestore_allowed_cidrs)
+    tolist(var.filestore_allowed_cidrs),
+    var.enable_targeted_ingress ? var.targeted_ingress_source_cidrs : []
   ))
   labels = local.common_labels
 
