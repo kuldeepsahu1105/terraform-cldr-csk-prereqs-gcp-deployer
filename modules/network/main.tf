@@ -160,6 +160,21 @@ resource "google_compute_firewall" "admin" {
   }
 }
 
+resource "google_compute_firewall" "targeted_ingress" {
+  count = var.enable_targeted_ingress ? 1 : 0
+
+  project       = local.network_project_id
+  name          = "${var.prefix}-allow-targeted-ingress"
+  network       = local.network_self_link
+  direction     = "INGRESS"
+  source_ranges = var.targeted_ingress_source_cidrs
+  target_tags   = var.targeted_ingress_target_tags
+
+  allow {
+    protocol = "all"
+  }
+}
+
 resource "google_compute_firewall" "iap_ssh" {
   count = var.enable_iap_ssh ? 1 : 0
 

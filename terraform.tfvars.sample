@@ -92,6 +92,13 @@ enable_admin_ingress = false
 admin_source_cidrs = []
 admin_ports        = [22]
 
+### OPTIONAL and default off: all IP protocols and ports from restricted IPv4
+### CIDRs to existing VMs bearing explicitly selected network tags.
+### Tags are not assigned here; this is VPC-wide tag selection, not subnet scope.
+enable_targeted_ingress       = false
+targeted_ingress_source_cidrs = []
+targeted_ingress_target_tags  = []
+
 ### DEFAULT: no bastion VM is created.
 ### TO CREATE ONE: set enable_bastion=true, verify bastion_subnet_key, and add
 ### IAM members to bastion_ssh_users when OS Login/IAP access is required.
@@ -170,11 +177,17 @@ filestore_allowed_cidrs = []
 
 
 ## =============================================================================
-## OPTIONAL CLOUD DNS
+## CLOUD DNS
 ## =============================================================================
 
-### DEFAULT: {} creates no managed zones.
-### TO CREATE A ZONE: uncomment an example and update dns_name.
+### REQUIRED unless both flags are false: set the parent DNS domain you own.
+### Both default zones use ccfgcp.<prefix>.<dns_base_domain>.
+dns_base_domain        = null
+enable_ccf_public_dns  = true
+enable_ccf_private_dns = true
+
+### Optional additional zones, independent of the CCF defaults.
+### ccf-public and ccf-private are reserved while their default zones are enabled.
 dns_zones = {
   # private = {
   #   dns_name   = "csk.internal."

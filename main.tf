@@ -31,31 +31,45 @@ resource "google_project_service" "dns_parent" {
 module "network" {
   source = "./modules/network"
 
-  project_id               = var.project_id
-  region                   = var.region
-  prefix                   = var.prefix
-  labels                   = local.common_labels
-  create_vpc               = var.create_vpc
-  existing_network         = var.existing_network
-  network_project_id       = var.network_project_id
-  routing_mode             = var.routing_mode
-  subnets                  = var.subnets
-  enable_cloud_nat         = var.enable_cloud_nat
-  nat_min_ports_per_vm     = var.nat_min_ports_per_vm
-  enable_internal_ingress  = var.enable_internal_ingress
-  enable_admin_ingress     = var.enable_admin_ingress
-  admin_source_cidrs       = var.admin_source_cidrs
-  admin_ports              = var.admin_ports
-  enable_iap_ssh           = var.enable_iap_ssh
-  enable_bastion           = var.enable_bastion
-  bastion_subnet_key       = var.bastion_subnet_key
-  bastion_machine_type     = var.bastion_machine_type
-  bastion_zone             = coalesce(var.bastion_zone, "${var.region}-b")
-  bastion_assign_public_ip = var.bastion_assign_public_ip
-  enable_os_login          = var.enable_os_login
-  bastion_ssh_users        = var.bastion_ssh_users
+  project_id                    = var.project_id
+  region                        = var.region
+  prefix                        = var.prefix
+  labels                        = local.common_labels
+  create_vpc                    = var.create_vpc
+  existing_network              = var.existing_network
+  network_project_id            = var.network_project_id
+  routing_mode                  = var.routing_mode
+  subnets                       = var.subnets
+  enable_cloud_nat              = var.enable_cloud_nat
+  nat_min_ports_per_vm          = var.nat_min_ports_per_vm
+  enable_internal_ingress       = var.enable_internal_ingress
+  enable_admin_ingress          = var.enable_admin_ingress
+  admin_source_cidrs            = var.admin_source_cidrs
+  admin_ports                   = var.admin_ports
+  enable_targeted_ingress       = var.enable_targeted_ingress
+  targeted_ingress_source_cidrs = var.targeted_ingress_source_cidrs
+  targeted_ingress_target_tags  = var.targeted_ingress_target_tags
+  enable_iap_ssh                = var.enable_iap_ssh
+  enable_bastion                = var.enable_bastion
+  bastion_subnet_key            = var.bastion_subnet_key
+  bastion_machine_type          = var.bastion_machine_type
+  bastion_zone                  = coalesce(var.bastion_zone, "${var.region}-b")
+  bastion_assign_public_ip      = var.bastion_assign_public_ip
+  enable_os_login               = var.enable_os_login
+  bastion_ssh_users             = var.bastion_ssh_users
 
-  depends_on = [google_project_service.required]
+  depends_on = [google_project_service.required, terraform_data.targeted_ingress_configuration]
+}
+
+resource "terraform_data" "targeted_ingress_configuration" {
+  input = var.enable_targeted_ingress
+
+  lifecycle {
+    precondition {
+      condition     = !var.enable_targeted_ingress || (length(var.targeted_ingress_source_cidrs) > 0 && length(var.targeted_ingress_target_tags) > 0)
+      error_message = "enable_targeted_ingress requires nonempty targeted_ingress_source_cidrs and targeted_ingress_target_tags."
+    }
+  }
 }
 
 module "identity" {
@@ -135,6 +149,44 @@ module "dns" {
     google_project_service.required,
     google_project_service.dns_parent,
   ]
+}
+
+resource "terraform_data" "ccf_dns_configuration" {
+  input = local.ccf_dns_name
+
+  lifecycle {
+    precondition {
+      condition     = length(local.ccf_dns_visibilities) == 0 || var.dns_base_domain != null
+      error_message = "Set dns_base_domain when either CCF DNS zone is enabled, or disable both CCF DNS flags."
+    }
+    precondition {
+      condition     = local.ccf_dns_name == null ? true : length(local.ccf_dns_name) <= 254
+      error_message = "The complete CCF DNS name must be at most 253 characters excluding its trailing dot."
+    }
+    precondition {
+      condition     = alltrue([for visibility in keys(local.ccf_dns_visibilities) : !contains(keys(var.dns_zones), "ccf-${visibility}")])
+      error_message = "Additional dns_zones keys ccf-public and ccf-private are reserved while their corresponding CCF zones are enabled."
+    }
+  }
+}
+
+module "ccf_dns" {
+  source   = "./modules/dns"
+  for_each = local.ccf_dns_visibilities
+
+  project_id         = var.project_id
+  name               = "${var.prefix}-ccf-${each.key}"
+  dns_name           = local.ccf_dns_name
+  visibility         = each.value
+  description        = "Cloudera CCF ${each.value} zone"
+  network_self_links = each.value == "private" ? [module.network.network_self_link] : []
+  force_destroy      = false
+  enable_dnssec      = false
+  labels             = local.common_labels
+  parent_zone_name   = null
+  parent_project_id  = null
+
+  depends_on = [google_project_service.required, terraform_data.ccf_dns_configuration]
 }
 
 module "hosted_ccf_registration" {

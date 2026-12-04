@@ -4,7 +4,7 @@ Production-oriented Terraform for preparing Google Cloud resources used by the n
 
 See the [changelog](CHANGELOG.md) for notable project updates.
 
-The operational default reuses an existing GCP project, creates a custom-mode VPC with private regional subnets, enables Private Google Access and flow logs, provides Cloud NAT egress, creates the downstream service account and JSON key, writes a mode-`0600` local credential bundle, and exposes no direct administrative ingress. Every optional surface is feature-switched.
+The operational default reuses an existing GCP project, creates a custom-mode VPC with private regional subnets, enables Private Google Access and flow logs, provides Cloud NAT egress, creates public and private CCF DNS zones, creates the downstream service account and JSON key, writes a mode-`0600` local credential bundle, and exposes no direct administrative ingress.
 
 ## Prefix-driven naming
 
@@ -41,6 +41,7 @@ In `vi`, press `i` to edit, then `Esc` and `:wq` followed by Enter to save and q
 Before running Terraform:
 
 - [ ] Replace sample `project_id = "my-cloudera-platform"` with the target project; verify `region`, `prefix`, and `subnets` CIDRs rather than accepting example values blindly.
+- [ ] Set `dns_base_domain` to your owned parent domain, or explicitly disable both `enable_ccf_public_dns` and `enable_ccf_private_dns`. Existing deployments must review the DNS migration guidance below before applying.
 - [ ] Confirm `create_project`; creating a project additionally requires `billing_account` and exactly one of `organization_id` or `folder_id`. Omit optional IDs with literal `null`, not `""`.
 - [ ] Review `create_vpc`, `enable_cloud_nat`, `enable_iap_ssh`, `enable_admin_ingress`, and `enable_bastion`. Reusing resources requires additional inputs in the [workflow checklists](docs/README-full-reference.md#before-running-edit-and-verify-inputs).
 - [ ] Review `create_service_account`, `service_account_project_roles`, `create_service_account_key`, and `write_local_credential_bundle`. The last two default to **true** and create persistent secrets; explicitly set both false for the recommended keyless posture and configure approved `workload_identity_principals`.
@@ -78,7 +79,7 @@ Do not proceed on errors or failed-check warnings. `plan` contacts GCP but does 
 - Create or reuse a VPC and any mix of created/reused regional subnets.
 - Optional Cloud Router/Cloud NAT for private egress.
 - Restricted firewall policy, IAP SSH, OS Login, and optional private bastion.
-- Optional regional GCS storage, managed NFS Filestore, and Cloud DNS public/private zones with optional parent-zone delegation.
+- Default public and VPC-linked private CCF Cloud DNS zones; optional additional zones, regional GCS storage, and managed NFS Filestore.
 - Created or reused service account with explicitly configured project roles and optional workload-identity principals.
 - Non-secret `generated/<prefix>-csk-prerequisites.json` and `generated/<prefix>-cost-assumptions.md`.
 - Mode-0600 local credential bundle for operational handoff; default on and gitignored, with an explicit recommended WIF/no-key opt-out.
@@ -114,6 +115,18 @@ The executing identity needs permission to read the reused network and subnets, 
 ## Shared NFS storage
 
 Optional Filestore provides managed NFS storage corresponding to the AWS deployer's EFS option. It is disabled by default because it is a separately billed service. When enabled, it uses the configured VPC, allows NFS clients only from configured subnet CIDRs plus any explicit `filestore_allowed_cidrs`, and enables root squashing. Choose `BASIC_HDD` (at least 1024 GiB) or `BASIC_SSD` (at least 2560 GiB); verify zone availability and pricing before planning. For a service-project instance on Shared VPC, set `filestore_connect_mode = "PRIVATE_SERVICE_ACCESS"` and arrange host-owned private services access first. See the [Shared VPC guide](docs/ccf-shared-vpc.md) for a Cloudera/Google documentation conflict and replacement warnings.
+
+## CCF DNS zones and delegation
+
+Set `dns_base_domain` to an owned lowercase parent domain, with or without a trailing dot. By default Terraform creates public and selected-VPC-linked private zones for `ccfgcp.<prefix>.<dns_base_domain>.`; `enable_ccf_public_dns` and `enable_ccf_private_dns` independently disable them. Cloud DNS API must be enabled, and Shared VPC attachment requires suitable host-project permissions. `ccf_dns_zones` and `prerequisites_json.ccf_dns` expose zone names, project, DNS name, visibility and authoritative name servers. The existing `dns_zones` input and output remain for additional zones; keys `ccf-public` and `ccf-private` are reserved when their corresponding defaults are enabled.
+
+**Upgrade and ownership:** Existing zones are not adopted. Before applying to an existing deployment, inspect the plan and existing public/private zones for matching names and domains. Disable the relevant default flag if another system already owns that zone; migrate/import only with an explicit ownership plan. These zones have `force_destroy=false`: destroy or disabling a flag removes an empty zone but fails if it contains non-default records. Remove or migrate operator-owned records first. Changing the prefix or domain can replace zones and invalidate delegation.
+
+Route 53 delegation is not automatic. An optional [independent Terraform root](route53-delegation/README.md) can create the public child NS record in an explicitly selected AWS account and parent zone, using the GCP public zone's output name servers. It requires operator inspection of existing NS and DS records and does not adopt existing records. Alternatively, a DNS owner can delegate manually. The default CCF public zone does not enable DNSSEC; stale DS records can break resolution. Verify resolution after propagation. Before replacing or destroying the public zone, coordinate delegation updates or removal in the separate Route 53 state; the GCP root cannot remove it.
+
+## Optional targeted ingress
+
+`enable_targeted_ingress` defaults to false. When enabled, set nonempty `targeted_ingress_source_cidrs` (restricted IPv4 CIDRs; `/0` is rejected) and `targeted_ingress_target_tags`. The resulting VPC firewall rule allows **all IP protocols and ports** from those sources to any VM bearing any selected tag, including SSH, HTTP, HTTPS, and Kubernetes ports. This is broad access: review the CIDRs, tags, existing instances, and Shared VPC host permissions before applying. GCP firewall rules do not select a subnet; the rule applies across the VPC to matching tags, and this module assigns none. The only VM this repository creates is the optional bastion, tagged `<prefix>-admin`; it is not automatically opted into this rule. Managed CCF nodes and load balancers may not use operator-chosen tags or be reachable through this rule; verify their independent firewall and access requirements. Disabling the flag removes the rule on an approved apply.
 
 ## CCF Cloud DNS record sync
 

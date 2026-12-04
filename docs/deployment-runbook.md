@@ -82,7 +82,7 @@ Treat `deployment.tfplan` as sensitive; do not upload it to artifacts or paste i
 Use this route only when a human will own each resource manually. Do not create the same resources in Console and then run Terraform against them without first importing/adopting them into Terraform state.
 
 1. **Select the project.** In the project selector, choose the existing `project_id`. The sample has `create_project = false`. If a new project is required, create it under the approved organization or folder, link the approved billing account, and then select it. Project creation is not part of the default profile.
-2. **Enable APIs.** In **APIs & Services → Library**, enable `Compute Engine API`, `Identity and Access Management (IAM) API`, and `Service Usage API`. Enable `Identity-Aware Proxy API` when a bastion uses IAP SSH, and enable Cloud Storage, Cloud Filestore, and Cloud DNS only when those optional features are selected.
+2. **Enable APIs.** In **APIs & Services → Library**, enable `Compute Engine API`, `Identity and Access Management (IAM) API`, and `Service Usage API`. Enable Cloud DNS for the default zones, `Identity-Aware Proxy API` when a bastion uses IAP SSH, and Cloud Storage and Cloud Filestore when selected.
 3. **Create the VPC.** In **VPC network → VPC networks → Create VPC network**, use:
    - Name: `<prefix>-vpc` (example `cldr-csk-vpc`)
    - Subnet creation mode: **Custom**
@@ -109,7 +109,7 @@ The default sample does not create these. Select only the rows enabled in the de
 | Bastion | `enable_bastion = true` | Debian 12 VM on the selected subnet, no external IP by default, Shielded VM, OS Login, `<prefix>-admin` tag, dedicated service account, IAP API enabled, and access limited to approved users through IAP. |
 | Object storage | `enable_storage = true` | Regional Standard bucket, uniform bucket-level access, public access prevention, versioning, lifecycle cleanup of older versions, optional retention, and bucket-scoped `roles/storage.objectAdmin` for the downstream identity. |
 | Managed NFS | `enable_filestore = true` | Filestore BASIC_HDD (minimum 1024 GiB) or BASIC_SSD (minimum 2560 GiB), attached to this VPC, NFS restricted to configured CIDRs, read/write, root squash enabled. Review zone support and cost. |
-| DNS | Add entries under `dns_zones` | Public or VPC-attached private Cloud DNS zone; DNSSEC only for public zones. If delegating a public child zone, add its NS records in the parent zone and verify registrar delegation as applicable. |
+| DNS | Set `dns_base_domain`, or disable both CCF DNS flags | Default public and VPC-attached private zones use `ccfgcp.<prefix>.<base-domain>.`; see [ownership and delegation](../README.md#ccf-dns-zones-and-delegation). Additional zones use `dns_zones`. |
 | Hosted CCF handoff | `enable_hosted_ccf_registration = true` | Not a normal infrastructure prerequisite. Enable only with authenticated API/credential contract details. Manual mode validates metadata but sends no request; script mode executes an external operator-supplied transport. |
 
 The Cloudera CCF CNAME helper is a separate operator action, not a zone-creation mechanism. See [CCF Cloud DNS record sync](../README.md#ccf-cloud-dns-record-sync).
@@ -352,7 +352,7 @@ gcloud filestore instances create "${PREFIX}-filestore" \
   --flags-file=/tmp/filestore-flags.json
 ```
 
-**Cloud DNS:** create zones only when the corresponding `dns_zones` entry is configured. For a public zone, use the fully qualified DNS name with a trailing dot and publish the returned authoritative name servers at the parent/registrar. For a private zone, specify `--visibility=private --networks="$VPC_NAME"`. Parent NS records must be created in the parent zone; do not let Terraform and manual commands own the same recordsets.
+**Cloud DNS:** Terraform creates both CCF zones by default when `dns_base_domain` is supplied. The following manual example instead illustrates an additional public zone and Google-hosted parent delegation; do not create duplicates of Terraform-owned zones. For Route 53, follow the separate [ownership guidance](../README.md#ccf-dns-zones-and-delegation). For a private zone, specify `--visibility=private --networks="$VPC_NAME"`. Do not let Terraform and manual commands own the same recordsets.
 
 ```bash
 DNS_NAME="csk.example.com."       # Replace with the delegated child domain.

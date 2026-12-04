@@ -223,6 +223,36 @@ variable "admin_source_cidrs" {
   }
 }
 
+variable "enable_targeted_ingress" {
+  description = "Opt in to all-protocol ingress from specified CIDRs to explicitly tagged VMs."
+  type        = bool
+  default     = false
+}
+
+variable "targeted_ingress_source_cidrs" {
+  description = "Restricted IPv4 CIDRs allowed by the optional all-protocol VM firewall rule."
+  type        = list(string)
+  default     = []
+  validation {
+    condition = alltrue([for cidr in var.targeted_ingress_source_cidrs :
+      can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) > 0, false)
+    ])
+    error_message = "targeted_ingress_source_cidrs must contain valid IPv4 CIDRs narrower than /0."
+  }
+}
+
+variable "targeted_ingress_target_tags" {
+  description = "Explicit VM network tags targeted by the optional all-protocol ingress rule; no tags are assigned by this module."
+  type        = list(string)
+  default     = []
+  validation {
+    condition = alltrue([for tag in var.targeted_ingress_target_tags :
+      length(tag) <= 63 && can(regex("^[a-z]([-a-z0-9]*[a-z0-9])?$", tag))
+    ])
+    error_message = "targeted_ingress_target_tags must contain valid lowercase GCP network tags."
+  }
+}
+
 variable "admin_ports" {
   description = "Conditional TCP ports used only when enable_admin_ingress=true. Update if administrative services use ports other than 22."
   type        = list(number)
@@ -443,8 +473,36 @@ variable "filestore_allowed_cidrs" {
   }
 }
 
+variable "enable_ccf_public_dns" {
+  description = "Create the CCF public Cloud DNS zone."
+  type        = bool
+  default     = true
+}
+
+variable "enable_ccf_private_dns" {
+  description = "Create the CCF private Cloud DNS zone attached to the selected VPC."
+  type        = bool
+  default     = true
+}
+
+variable "dns_base_domain" {
+  description = "Parent DNS domain for ccfgcp.<prefix>.<base-domain>; required when either CCF DNS zone is enabled."
+  type        = string
+  default     = null
+  validation {
+    condition = var.dns_base_domain == null ? true : (
+      length(var.dns_base_domain) <= 228 &&
+      alltrue([for label in split(".", trimsuffix(var.dns_base_domain, ".")) :
+        length(label) <= 63 && can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", label))
+      ]) &&
+      length(split(".", trimsuffix(var.dns_base_domain, "."))) >= 2
+    )
+    error_message = "dns_base_domain must be a lowercase DNS domain with at least two valid labels and an optional trailing dot."
+  }
+}
+
 variable "dns_zones" {
-  description = "Optional managed zones. Keep {} for none; add keyed public/private zone objects only when Terraform should manage DNS."
+  description = "Additional managed zones, independent of the default CCF zones."
   type = map(object({
     dns_name           = string
     visibility         = optional(string, "private")

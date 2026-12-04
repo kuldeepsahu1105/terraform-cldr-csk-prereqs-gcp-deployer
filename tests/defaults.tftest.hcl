@@ -1,12 +1,23 @@
 mock_provider "google" {}
 mock_provider "local" {}
 
+variables {
+  dns_base_domain = "example.com"
+}
+
 run "safe_defaults" {
   command = apply
 
   variables {
     project_id      = "example-csk-project"
     write_artifacts = false
+  }
+
+  override_resource {
+    target = module.ccf_dns["public"].google_dns_managed_zone.this
+    values = {
+      name_servers = ["ns1.example.net.", "ns2.example.net."]
+    }
   }
 
   assert {
@@ -45,6 +56,31 @@ run "safe_defaults" {
   }
 
   assert {
+    condition     = output.ccf_dns_zones.public.dns_name == "ccfgcp.cldr-csk.example.com." && output.ccf_dns_zones.private.dns_name == "ccfgcp.cldr-csk.example.com."
+    error_message = "Both default CCF zones must use the prefix-derived DNS name."
+  }
+
+  assert {
+    condition     = output.ccf_dns_zones.public.name == "cldr-csk-ccf-public" && output.ccf_dns_zones.private.name == "cldr-csk-ccf-private"
+    error_message = "The CCF zones must expose stable identifiers."
+  }
+
+  assert {
+    condition     = length(module.ccf_dns["private"].network_self_links) == 1 && module.ccf_dns["private"].network_self_links[0] == module.network.network_self_link && !module.ccf_dns["private"].force_destroy && !module.ccf_dns["public"].force_destroy
+    error_message = "The private zone must use the selected VPC and neither zone may force-delete records."
+  }
+
+  assert {
+    condition     = jsondecode(output.prerequisites_json).ccf_dns.public.name == output.ccf_dns_zones.public.name
+    error_message = "Downstream prerequisites must include CCF zone identifiers."
+  }
+
+  assert {
+    condition     = output.ccf_dns_zones.public.name_servers[0] == "ns1.example.net." && jsondecode(output.prerequisites_json).ccf_dns.public.name_servers[1] == "ns2.example.net."
+    error_message = "Public authoritative servers must be exposed in outputs and prerequisites."
+  }
+
+  assert {
     condition     = output.credential_bundle_status == "written-sensitive-local-file"
     error_message = "Operational defaults must write the local credential bundle."
   }
@@ -63,6 +99,96 @@ run "safe_defaults" {
     condition     = !strcontains(output.prerequisites_json, "robot_secret")
     error_message = "The generated prerequisites JSON must not contain CCF robot secrets."
   }
+}
+
+run "ccf_dns_flags_and_fqdn" {
+  command = apply
+
+  variables {
+    project_id             = "example-csk-project"
+    prefix                 = "test-team"
+    dns_base_domain        = "example.org."
+    enable_ccf_private_dns = false
+    write_artifacts        = false
+  }
+
+  assert {
+    condition     = length(output.ccf_dns_zones) == 1 && output.ccf_dns_zones.public.dns_name == "ccfgcp.test-team.example.org."
+    error_message = "Disabling private DNS must leave the public zone and normalize a trailing dot."
+  }
+}
+
+run "ccf_dns_disabled_without_domain" {
+  command = plan
+
+  variables {
+    project_id             = "example-csk-project"
+    dns_base_domain        = null
+    enable_ccf_public_dns  = false
+    enable_ccf_private_dns = false
+    write_artifacts        = false
+  }
+
+  assert {
+    condition     = length(output.ccf_dns_zones) == 0 && !contains(keys(google_project_service.required), "dns.googleapis.com")
+    error_message = "Disabling both CCF zones must not require a domain or enable Cloud DNS."
+  }
+}
+
+run "ccf_dns_private_only_shared_vpc" {
+  command = apply
+
+  variables {
+    project_id            = "example-csk-project"
+    create_vpc            = false
+    existing_network      = "projects/example-host-project/global/networks/shared-vpc"
+    enable_cloud_nat      = false
+    enable_ccf_public_dns = false
+    write_artifacts       = false
+  }
+
+  assert {
+    condition     = length(output.ccf_dns_zones) == 1 && output.ccf_dns_zones.private.visibility == "private" && module.ccf_dns["private"].network_self_links[0] == output.network_self_link
+    error_message = "Private-only DNS must attach to the selected reused VPC."
+  }
+}
+
+run "ccf_dns_missing_domain" {
+  command = plan
+
+  variables {
+    project_id      = "example-csk-project"
+    dns_base_domain = null
+    write_artifacts = false
+  }
+
+  expect_failures = [terraform_data.ccf_dns_configuration]
+}
+
+run "ccf_dns_invalid_domain" {
+  command = plan
+
+  variables {
+    project_id      = "example-csk-project"
+    dns_base_domain = "Bad..example.com"
+    write_artifacts = false
+  }
+
+  expect_failures = [var.dns_base_domain]
+}
+
+run "ccf_dns_conflicting_zone_key" {
+  command = plan
+
+  variables {
+    project_id      = "example-csk-project"
+    write_artifacts = false
+    dns_zones = {
+      ccf-public = { dns_name = "other.example.com.", visibility = "public" }
+    }
+  }
+
+  expect_failures = [terraform_data.ccf_dns_configuration]
 }
 
 run "bastion_enables_iap_api" {

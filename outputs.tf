@@ -12,7 +12,7 @@ output "resource_names" {
     service_account_id = local.effective_service_account_id
     storage_bucket     = var.enable_storage ? try(module.storage[0].bucket_name, null) : null
     filestore          = var.enable_filestore ? try(module.filestore[0].name, null) : null
-    dns_zones          = { for key, zone in module.dns : key => zone.name }
+    dns_zones          = merge({ for key, zone in module.dns : key => zone.name }, { for key, zone in module.ccf_dns : "ccf-${key}" => zone.name })
     artifacts = {
       prerequisites    = "${var.prefix}-csk-prerequisites.json"
       cost_assumptions = "${var.prefix}-cost-assumptions.md"
@@ -34,10 +34,11 @@ output "subnet_self_links" {
 output "network" {
   description = "Network, subnet, firewall, and NAT metadata."
   value = {
-    self_link      = module.network.network_self_link
-    subnets        = module.network.subnet_self_links
-    firewall_rules = module.network.firewall_rule_names
-    nat            = module.network.nat
+    self_link        = module.network.network_self_link
+    subnets          = module.network.subnet_self_links
+    firewall_rules   = module.network.firewall_rule_names
+    nat              = module.network.nat
+    targeted_ingress = module.network.targeted_ingress
   }
 }
 
@@ -106,6 +107,19 @@ output "dns_zones" {
       visibility      = zone.visibility
       name_servers    = zone.name_servers
       delegation_zone = zone.delegation_zone
+    }
+  }
+}
+
+output "ccf_dns_zones" {
+  description = "Default CCF Cloud DNS zone identifiers and public delegation name servers."
+  value = {
+    for key, zone in module.ccf_dns : key => {
+      name         = zone.name
+      project_id   = var.project_id
+      dns_name     = zone.dns_name
+      visibility   = zone.visibility
+      name_servers = zone.name_servers
     }
   }
 }

@@ -21,6 +21,7 @@
 
 | Name | Source | Version |
 |------|--------|---------|
+| <a name="module_ccf_dns"></a> [ccf\_dns](#module\_ccf\_dns) | ./modules/dns | n/a |
 | <a name="module_dns"></a> [dns](#module\_dns) | ./modules/dns | n/a |
 | <a name="module_filestore"></a> [filestore](#module\_filestore) | ./modules/filestore | n/a |
 | <a name="module_hosted_ccf_registration"></a> [hosted\_ccf\_registration](#module\_hosted\_ccf\_registration) | ./modules/hosted-ccf-registration | n/a |
@@ -38,8 +39,10 @@
 | [local_file.cost_assumptions](https://registry.terraform.io/providers/hashicorp/local/latest/docs/resources/file) | resource |
 | [local_file.prerequisites](https://registry.terraform.io/providers/hashicorp/local/latest/docs/resources/file) | resource |
 | [local_sensitive_file.credential_bundle](https://registry.terraform.io/providers/hashicorp/local/latest/docs/resources/sensitive_file) | resource |
+| [terraform_data.ccf_dns_configuration](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
 | [terraform_data.filestore_configuration](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
 | [terraform_data.identity_configuration](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
+| [terraform_data.targeted_ingress_configuration](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
 
 ## Inputs
 
@@ -71,9 +74,13 @@
 | <a name="input_create_service_account_key"></a> [create\_service\_account\_key](#input\_create\_service\_account\_key) | Operational default creates a JSON key. Set false together with write\_local\_credential\_bundle=false for WIF when the downstream consumer supports it; the documented CCF Google credential form requires a JSON key. | `bool` | `true` | no |
 | <a name="input_create_vpc"></a> [create\_vpc](#input\_create\_vpc) | Keep true to create <prefix>-vpc. Set false only when reusing a VPC, and then set existing\_network. | `bool` | `true` | no |
 | <a name="input_credential_bundle_filename"></a> [credential\_bundle\_filename](#input\_credential\_bundle\_filename) | Optional bundle filename override. Leave null for <prefix>-gcp-credentials.json; set only a .json basename, not a path. | `string` | `null` | no |
-| <a name="input_dns_zones"></a> [dns\_zones](#input\_dns\_zones) | Optional managed zones. Keep {} for none; add keyed public/private zone objects only when Terraform should manage DNS. | <pre>map(object({<br/>    dns_name           = string<br/>    visibility         = optional(string, "private")<br/>    description        = optional(string)<br/>    network_self_links = optional(list(string), [])<br/>    force_destroy      = optional(bool, false)<br/>    enable_dnssec      = optional(bool, true)<br/>    labels             = optional(map(string), {})<br/>    parent_zone_name   = optional(string)<br/>    parent_project_id  = optional(string)<br/>  }))</pre> | `{}` | no |
+| <a name="input_dns_base_domain"></a> [dns\_base\_domain](#input\_dns\_base\_domain) | Parent DNS domain for ccfgcp.\<prefix\>.\<base-domain\>; required when either CCF DNS zone is enabled. | `string` | `null` | no |
+| <a name="input_dns_zones"></a> [dns\_zones](#input\_dns\_zones) | Additional managed zones, independent of the default CCF zones. | <pre>map(object({<br/>    dns_name           = string<br/>    visibility         = optional(string, "private")<br/>    description        = optional(string)<br/>    network_self_links = optional(list(string), [])<br/>    force_destroy      = optional(bool, false)<br/>    enable_dnssec      = optional(bool, true)<br/>    labels             = optional(map(string), {})<br/>    parent_zone_name   = optional(string)<br/>    parent_project_id  = optional(string)<br/>  }))</pre> | `{}` | no |
 | <a name="input_enable_admin_ingress"></a> [enable\_admin\_ingress](#input\_enable\_admin\_ingress) | Optional direct admin ingress. Keep false for IAP-only access. When true, admin\_source\_cidrs must contain restricted CIDRs. | `bool` | `false` | no |
 | <a name="input_enable_bastion"></a> [enable\_bastion](#input\_enable\_bastion) | Optional. Set true to create a private administration VM; then review bastion subnet, zone, OS Login, and users. | `bool` | `false` | no |
+| <a name="input_enable_ccf_private_dns"></a> [enable\_ccf\_private\_dns](#input\_enable\_ccf\_private\_dns) | Create the CCF private Cloud DNS zone attached to the selected VPC. | `bool` | `true` | no |
+| <a name="input_enable_ccf_public_dns"></a> [enable\_ccf\_public\_dns](#input\_enable\_ccf\_public\_dns) | Create the CCF public Cloud DNS zone. | `bool` | `true` | no |
+| <a name="input_enable_targeted_ingress"></a> [enable\_targeted\_ingress](#input\_enable\_targeted\_ingress) | Opt in to all-protocol ingress from specified CIDRs to explicitly tagged VMs. | `bool` | `false` | no |
 | <a name="input_enable_cloud_nat"></a> [enable\_cloud\_nat](#input\_enable\_cloud\_nat) | Keep true for managed private egress. Set false only when another egress path already exists. | `bool` | `true` | no |
 | <a name="input_enable_filestore"></a> [enable\_filestore](#input\_enable\_filestore) | Optional. Set true to create a managed NFS share equivalent to the AWS EFS prerequisite. | `bool` | `false` | no |
 | <a name="input_enable_hosted_ccf_registration"></a> [enable\_hosted\_ccf\_registration](#input\_enable\_hosted\_ccf\_registration) | Keep false until a verified hosted CCF API contract is available. When true, populate all required CCF and credential inputs. | `bool` | `false` | no |
@@ -106,6 +113,8 @@
 | <a name="input_storage_force_destroy"></a> [storage\_force\_destroy](#input\_storage\_force\_destroy) | Destructive option used only with storage. Keep false for production; set true only when deletion of non-empty buckets is intentional. | `bool` | `false` | no |
 | <a name="input_storage_retention_days"></a> [storage\_retention\_days](#input\_storage\_retention\_days) | Optional storage retention lock in days. Leave null for no retention policy; set before creation when retention is required. | `number` | `null` | no |
 | <a name="input_subnets"></a> [subnets](#input\_subnets) | Review before apply. Created entries require cidr; reused entries require create=false and a full existing\_self\_link. | <pre>map(object({<br/>    region                = optional(string)<br/>    cidr                  = optional(string)<br/>    create                = optional(bool, true)<br/>    existing_self_link    = optional(string)<br/>    private_google_access = optional(bool, true)<br/>    secondary_ip_ranges   = optional(map(string), {})<br/>    enable_flow_logs      = optional(bool, true)<br/>    flow_logs_sampling    = optional(number, 0.5)<br/>    flow_logs_metadata    = optional(string, "INCLUDE_ALL_METADATA")<br/>    purpose               = optional(string)<br/>    role                  = optional(string)<br/>  }))</pre> | <pre>{<br/>  "csk": {<br/>    "cidr": "10.40.0.0/20"<br/>  },<br/>  "services": {<br/>    "cidr": "10.40.16.0/22"<br/>  }<br/>}</pre> | no |
+| <a name="input_targeted_ingress_source_cidrs"></a> [targeted\_ingress\_source\_cidrs](#input\_targeted\_ingress\_source\_cidrs) | Restricted IPv4 CIDRs allowed by the optional all-protocol VM firewall rule. | `list(string)` | `[]` | no |
+| <a name="input_targeted_ingress_target_tags"></a> [targeted\_ingress\_target\_tags](#input\_targeted\_ingress\_target\_tags) | Explicit VM network tags targeted by the optional all-protocol ingress rule; no tags are assigned by this module. | `list(string)` | `[]` | no |
 | <a name="input_workload_identity_principals"></a> [workload\_identity\_principals](#input\_workload\_identity\_principals) | Conditional WIF setting. Populate principal:// or principalSet:// members for keyless impersonation; otherwise leave empty. | `set(string)` | `[]` | no |
 | <a name="input_write_artifacts"></a> [write\_artifacts](#input\_write\_artifacts) | Keep true to write non-secret prerequisites and cost files. Set false when artifact generation is managed externally. | `bool` | `true` | no |
 | <a name="input_write_local_credential_bundle"></a> [write\_local\_credential\_bundle](#input\_write\_local\_credential\_bundle) | Operational default writes the mode-0600 key bundle. Set false together with create\_service\_account\_key=false for WIF/no-key. | `bool` | `true` | no |
@@ -116,6 +125,7 @@
 |------|-------------|
 | <a name="output_admin_access"></a> [admin\_access](#output\_admin\_access) | Optional bastion and administrative access metadata. |
 | <a name="output_bastion"></a> [bastion](#output\_bastion) | Optional bastion connection metadata. |
+| <a name="output_ccf_dns_zones"></a> [ccf\_dns\_zones](#output\_ccf\_dns\_zones) | Default CCF Cloud DNS zone identifiers and public delegation name servers. |
 | <a name="output_cost_assumptions_report"></a> [cost\_assumptions\_report](#output\_cost\_assumptions\_report) | Human-readable cost and architecture assumptions. |
 | <a name="output_cost_report_file"></a> [cost\_report\_file](#output\_cost\_report\_file) | Path to the generated cost and assumptions report. |
 | <a name="output_credential_bundle_file"></a> [credential\_bundle\_file](#output\_credential\_bundle\_file) | Path to the default-on mode-0600 local credential bundle. Treat the path and file as sensitive; disable key and bundle creation for WIF. |

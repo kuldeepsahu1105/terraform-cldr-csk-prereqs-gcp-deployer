@@ -14,10 +14,20 @@ output "internal_source_cidrs" {
   value = local.internal_cidrs
 }
 
+output "targeted_ingress" {
+  value = var.enable_targeted_ingress ? {
+    name          = google_compute_firewall.targeted_ingress[0].name
+    source_ranges = google_compute_firewall.targeted_ingress[0].source_ranges
+    target_tags   = google_compute_firewall.targeted_ingress[0].target_tags
+    allow         = google_compute_firewall.targeted_ingress[0].allow
+  } : null
+}
+
 output "firewall_rule_names" {
   value = compact([
     try(google_compute_firewall.internal[0].name, null),
     try(google_compute_firewall.admin[0].name, null),
+    try(google_compute_firewall.targeted_ingress[0].name, null),
     try(google_compute_firewall.iap_ssh[0].name, null),
   ])
 }
@@ -40,6 +50,7 @@ output "resource_names" {
     firewall_rules = compact([
       try(google_compute_firewall.internal[0].name, null),
       try(google_compute_firewall.admin[0].name, null),
+      try(google_compute_firewall.targeted_ingress[0].name, null),
       try(google_compute_firewall.iap_ssh[0].name, null),
     ])
     routers                    = { for region, router in google_compute_router.this : region => router.name }

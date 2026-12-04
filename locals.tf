@@ -30,7 +30,7 @@ locals {
     ["compute.googleapis.com", "iam.googleapis.com", "serviceusage.googleapis.com"],
     length(var.workload_identity_principals) > 0 || nonsensitive(var.ccf_gcp_workload_identity != null) ? ["iamcredentials.googleapis.com"] : [],
     var.enable_bastion && var.enable_iap_ssh ? ["iap.googleapis.com"] : [],
-    length(var.dns_zones) > 0 ? ["dns.googleapis.com"] : [],
+    length(var.dns_zones) > 0 || var.enable_ccf_public_dns || var.enable_ccf_private_dns ? ["dns.googleapis.com"] : [],
     var.enable_storage ? ["storage.googleapis.com"] : [],
     var.enable_filestore ? ["file.googleapis.com", "servicenetworking.googleapis.com"] : []
   )))
@@ -39,6 +39,14 @@ locals {
     for zone in values(var.dns_zones) : zone.parent_project_id
     if zone.parent_zone_name != null && zone.parent_project_id != null && zone.parent_project_id != var.project_id
   ])
+
+  ccf_dns_name = var.dns_base_domain == null ? null : "ccfgcp.${var.prefix}.${trimsuffix(var.dns_base_domain, ".")}."
+  ccf_dns_visibilities = {
+    for visibility, enabled in {
+      public  = var.enable_ccf_public_dns
+      private = var.enable_ccf_private_dns
+    } : visibility => visibility if enabled
+  }
 
   project_dependency = var.create_project ? [google_project.this[0]] : []
 }
