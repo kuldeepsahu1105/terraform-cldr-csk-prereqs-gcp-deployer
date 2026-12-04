@@ -134,24 +134,26 @@ For enabled Filestore the same CIDRs are added to its **read-write NFS export** 
 
 ## CCF Cloud DNS record sync
 
-[`scripts/ccf-dns/sync-records.sh`](scripts/ccf-dns/sync-records.sh) is an operator-run helper for the CCF service CNAMEs in matching public and private Cloud DNS zones. It does not create zones or run from Terraform. Use an existing Terraform-managed zone if desired, but keep DNS record ownership clear: Terraform and this script must not manage the same recordsets.
+[`scripts/ccf-dns/sync-records.sh`](scripts/ccf-dns/sync-records.sh) is an operator-run record helper, not a zone-creation or Terraform action. Use the exact child-zone DNS name from `terraform output -json ccf_dns_zones` as `--base-domain`; `--prefix` is the CCF cluster label *inside* that zone, not the Terraform deployment prefix. Default CCF hostnames are `app`, `api`, `hub`, `grafana`, `prometheus`, `eks-proxy`, `tekton`, `agent`, and `storybook`.
 
-The script defaults to a dry run, resolves zones by exact domain and visibility (or accepts explicit zone names), and preflights both zones before writing. Pass the full zone DNS name (for example `cldr-csk.example.com`) as `--base-domain`; the script's `--prefix` is an additional record label, not the Terraform deployment prefix. It refuses to overwrite a record of another type. Cloud DNS does not provide Route 53's A-alias behavior, so the GCP helper creates CNAMEs to a load-balancer DNS name instead; it does not accept a target IP address.
+The script defaults to a dry run, verifies exact zone name/visibility and preflights every selected zone. `--visibility` selects public, private, or both; run separately for different public/private targets. It supports A records to an observed IPv4 address and CNAMEs to an observed DNS name; Cloud DNS does not support Route 53 A-aliases. `--inventory awc-core` selects the AWS core inventory, and `--inventory awc-data-services` selects its 29 Data Services names; verify that those product names and the selected owning zone match your deployment. `--record` selects labels under the cluster; repeat `--fqdn` for exact names strictly within the selected zone. Inventories cannot be combined with explicit names. Out-of-zone names, conflicting CNAMEs, and multi-target records are rejected. Only use records owned by this script: existing same-type records or TTL changes require `--allow-update` on an approved apply. Never share record ownership with Terraform or another controller. Each zone uses its own transaction; a failure in the second zone can leave the first updated.
 
 ```bash
 bash scripts/ccf-dns/sync-records.sh \
   --project PROJECT_ID \
-  --base-domain csk.example.com \
-  --target LOAD_BALANCER_DNS_NAME
-# Review the planned CNAME updates, then explicitly apply:
+  --base-domain DEPLOYMENT_PREFIX.EXAMPLE.COM \
+  --visibility private --prefix ccf \
+  --target OBSERVED_INTERNAL_DNS_NAME
+# Preview an independently observed public IP and exact AWC names:
 bash scripts/ccf-dns/sync-records.sh \
   --project PROJECT_ID \
-  --base-domain csk.example.com \
-  --target LOAD_BALANCER_DNS_NAME \
-  --apply
+  --base-domain DEPLOYMENT_PREFIX.EXAMPLE.COM \
+  --visibility public --type A --target OBSERVED_BASTION_IPV4 \
+  --fqdn console.DEPLOYMENT_PREFIX.EXAMPLE.COM \
+  --fqdn knox.DEPLOYMENT_PREFIX.EXAMPLE.COM
 ```
 
-The active `gcloud` identity needs Cloud DNS record-set read and change permissions in both zones. Use `--record LABEL` to replace the default CCF record list and `--public-zone` / `--private-zone` to select explicitly named zones.
+After reviewing the output and record ownership, repeat with `--apply` (and `--allow-update` only for intentional replacements). Use `--public-zone` or `--private-zone` to disambiguate exact matching zones. The active `gcloud` identity needs Cloud DNS zone/record reads and change permissions in each selected zone. The script does not discover endpoints, configure bastion/Caddy, create AWS aliases or Route 53 records, or assume where AWC Data Services zones are hosted; use their actual observed names and owning zones.
 
 ## CCF cloud credential prerequisites
 

@@ -197,7 +197,7 @@ Optional Filestore is the managed NFS equivalent to the AWS deployer's EFS optio
 
 Cloud DNS supports public and private zones. Public zones can enable DNSSEC and expose authoritative name servers for registrar or parent-zone delegation. Set `parent_zone_name` on a public zone to have Terraform create/update its NS record in that parent zone; `parent_project_id` targets a parent zone in another project. Private zones attach to the configured VPC unless explicit network self-links are supplied.
 
-[`scripts/ccf-dns/sync-records.sh`](../scripts/ccf-dns/sync-records.sh) optionally syncs the default CCF hostnames as CNAMEs in matching public and private zones. It is operator-run, dry-run by default, and does not create zones. Unlike Route 53 A-alias records, Cloud DNS CNAMEs require a DNS target name and cannot target an IP address. Review the script's [usage and ownership boundary](../README.md#ccf-cloud-dns-record-sync) before using it.
+[`scripts/ccf-dns/sync-records.sh`](../scripts/ccf-dns/sync-records.sh) optionally syncs CCF or explicit AWC names in public and/or private zones, using observed IPv4 A or DNS CNAME targets. It is operator-run and dry-run by default. It neither creates zones nor provides Route 53 A-aliases. Review the script's [usage and ownership boundary](../README.md#ccf-cloud-dns-record-sync) before using it.
 
 `generated/<prefix>-csk-prerequisites.json` contains only non-secret project, network, identity, object storage, Filestore, DNS, and feature metadata. `generated/<prefix>-cost-assumptions.md` identifies cost drivers rather than claiming static prices.
 
