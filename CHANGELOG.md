@@ -12,6 +12,8 @@ Notable changes to this project are recorded here.
 
 ### Changed
 
+- CCF public parent delegation defaults to Route 53 with explicit credentials; Cloud DNS remains an alternative. Existing manual or separately managed delegations must opt out before upgrading; see the README.
+- Terraform 1.9 or later is required for cross-variable delegation validation.
 - Default CCF zone DNS names now use `<prefix>.<dns_base_domain>` instead of `ccfgcp.<prefix>.<dns_base_domain>`. Existing zones require a reviewed replacement and DNS migration; see the README.
 - Added Filestore connection-mode configuration for Shared VPC service-project deployments using Private Services Access; enable the Service Networking API when Filestore is selected.
 - Updated Filestore share names to use valid Basic-tier characters and length.

@@ -187,6 +187,22 @@ dns_base_domain        = null
 enable_ccf_public_dns  = true
 enable_ccf_private_dns = true
 
+### Parent delegation defaults to Route 53. Inspect existing child NS and DS
+### records before enabling it; never manage the same record in two states.
+# parent_dns_zone_name      = "example.com"
+# route53_access_key_id     = "<access-key-id>"     # protected tfvars only
+# route53_secret_access_key = "<secret-access-key>" # protected tfvars only
+# route53_session_token     = "<session-token>"      # temporary credentials
+### Alternatively use TF_VAR_route53_access_key_id, TF_VAR_route53_secret_access_key
+### and optionally TF_VAR_route53_session_token. Never commit credentials.
+### For manual delegation or an existing separately managed delegation:
+# create_parent_dns_delegation = false
+### For a Google Cloud DNS parent instead:
+# parent_dns_provider                = "google"
+# parent_dns_managed_zone            = "example-com"
+# parent_dns_project_id              = "dns-host-project" # empty uses project_id
+# confirm_no_existing_parent_ns_or_ds = true # only after inspecting both records
+
 ### Optional additional zones, independent of the CCF defaults.
 ### ccf-public and ccf-private are reserved while their default zones are enabled.
 dns_zones = {

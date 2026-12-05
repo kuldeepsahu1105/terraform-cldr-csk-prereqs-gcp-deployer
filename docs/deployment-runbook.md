@@ -352,7 +352,7 @@ gcloud filestore instances create "${PREFIX}-filestore" \
   --flags-file=/tmp/filestore-flags.json
 ```
 
-**Cloud DNS:** Terraform creates both CCF zones by default when `dns_base_domain` is supplied. The following manual example instead illustrates an additional public zone and Google-hosted parent delegation; do not create duplicates of Terraform-owned zones. For Route 53, follow the separate [ownership guidance](../README.md#ccf-dns-zones-and-delegation). For a private zone, specify `--visibility=private --networks="$VPC_NAME"`. Do not let Terraform and manual commands own the same recordsets.
+**Cloud DNS:** Terraform creates both CCF zones by default when `dns_base_domain` is supplied, with Route 53 parent delegation enabled by default. See the [ownership and input guidance](../README.md#ccf-dns-zones-and-delegation). The following manual example instead illustrates an additional public zone and Google-hosted parent delegation; do not create duplicates of Terraform-owned zones. For a private zone, specify `--visibility=private --networks="$VPC_NAME"`. Do not let Terraform and manual commands own the same recordsets.
 
 ```bash
 DNS_NAME="csk.example.com."       # Replace with the delegated child domain.

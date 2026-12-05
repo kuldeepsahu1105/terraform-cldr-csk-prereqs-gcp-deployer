@@ -501,6 +501,110 @@ variable "dns_base_domain" {
   }
 }
 
+variable "create_parent_dns_delegation" {
+  description = "Create the CCF public zone's parent NS delegation; disable for manual or separately managed delegation."
+  type        = bool
+  default     = true
+  validation {
+    condition     = !var.create_parent_dns_delegation || var.enable_ccf_public_dns
+    error_message = "create_parent_dns_delegation requires enable_ccf_public_dns."
+  }
+}
+
+variable "parent_dns_provider" {
+  description = "Parent DNS provider: route53 or google."
+  type        = string
+  default     = "route53"
+  validation {
+    condition     = contains(["route53", "google"], var.parent_dns_provider)
+    error_message = "parent_dns_provider must be route53 or google."
+  }
+}
+
+variable "parent_dns_zone_name" {
+  description = "DNS name of the existing public Route 53 parent zone."
+  type        = string
+  default     = ""
+  validation {
+    condition = !(var.create_parent_dns_delegation && var.parent_dns_provider == "route53") || (
+      length(trimsuffix(var.parent_dns_zone_name, ".")) <= 253 &&
+      length(split(".", trimsuffix(var.parent_dns_zone_name, "."))) >= 2 &&
+      alltrue([for label in split(".", trimsuffix(var.parent_dns_zone_name, ".")) :
+        length(label) <= 63 && can(regex("(?i)^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", label))
+      ])
+    )
+    error_message = "Set parent_dns_zone_name to a valid public Route 53 parent DNS name."
+  }
+}
+
+variable "parent_dns_managed_zone" {
+  description = "Existing public Cloud DNS parent managed-zone resource name."
+  type        = string
+  default     = ""
+  validation {
+    condition     = !(var.create_parent_dns_delegation && var.parent_dns_provider == "google") || length(trimspace(var.parent_dns_managed_zone)) > 0
+    error_message = "Set parent_dns_managed_zone for Google parent delegation."
+  }
+}
+
+variable "parent_dns_project_id" {
+  description = "Project containing the Cloud DNS parent zone; empty uses project_id."
+  type        = string
+  default     = ""
+}
+
+variable "confirm_no_existing_parent_ns_or_ds" {
+  description = "Confirm that the Google parent has no existing NS or DS record at the child name after inspecting it."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !(var.create_parent_dns_delegation && var.parent_dns_provider == "google") || var.confirm_no_existing_parent_ns_or_ds
+    error_message = "Inspect the Google parent for existing child NS and DS records and set confirm_no_existing_parent_ns_or_ds = true only if neither exists."
+  }
+}
+
+variable "route53_region" {
+  description = "AWS provider region for Route 53."
+  type        = string
+  default     = "us-east-1"
+  validation {
+    condition     = length(trimspace(var.route53_region)) > 0
+    error_message = "route53_region must not be empty."
+  }
+}
+
+variable "route53_access_key_id" {
+  description = "Route 53 access key ID, supplied in protected tfvars or TF_VAR_route53_access_key_id."
+  type        = string
+  default     = ""
+  sensitive   = true
+  nullable    = false
+  validation {
+    condition     = !(var.create_parent_dns_delegation && var.parent_dns_provider == "route53") || length(trimspace(var.route53_access_key_id)) > 0
+    error_message = "Set route53_access_key_id when Route 53 delegation is enabled."
+  }
+}
+
+variable "route53_secret_access_key" {
+  description = "Route 53 secret access key, supplied in protected tfvars or TF_VAR_route53_secret_access_key."
+  type        = string
+  default     = ""
+  sensitive   = true
+  nullable    = false
+  validation {
+    condition     = !(var.create_parent_dns_delegation && var.parent_dns_provider == "route53") || length(trimspace(var.route53_secret_access_key)) > 0
+    error_message = "Set route53_secret_access_key when Route 53 delegation is enabled."
+  }
+}
+
+variable "route53_session_token" {
+  description = "Optional session token for temporary Route 53 credentials."
+  type        = string
+  default     = ""
+  sensitive   = true
+  nullable    = false
+}
+
 variable "dns_zones" {
   description = "Additional managed zones, independent of the default CCF zones."
   type = map(object({

@@ -27,7 +27,7 @@ All supported labels include `deployment=<prefix>`. Names exceeding a GCP limit 
 
 ## Quick start
 
-Use Terraform `>= 1.7.0, < 2.0.0` (CI uses 1.9.8), Google Cloud CLI for local ADC, and an authorized GCP identity. Run commands from the repository root. This deployer uses **`terraform.tfvars`, not a sourced `.env` file**, for infrastructure settings.
+Use Terraform `>= 1.9.0, < 2.0.0` (CI uses 1.9.8), Google Cloud CLI for local ADC, and an authorized GCP identity. Run commands from the repository root. This deployer uses **`terraform.tfvars`, not a sourced `.env` file**, for infrastructure settings.
 
 ```bash
 # First-time setup only; do not overwrite an existing environment's inputs.
@@ -42,6 +42,7 @@ Before running Terraform:
 
 - [ ] Replace sample `project_id = "my-cloudera-platform"` with the target project; verify `region`, `prefix`, and `subnets` CIDRs rather than accepting example values blindly.
 - [ ] Set `dns_base_domain` to your owned parent domain, or explicitly disable both `enable_ccf_public_dns` and `enable_ccf_private_dns`. Existing deployments must review the DNS migration guidance below before applying.
+- [ ] Configure the default Route 53 parent delegation and credentials, or explicitly disable `create_parent_dns_delegation` for manual or separately managed delegation. Disabling the public CCF zone also requires disabling delegation.
 - [ ] Confirm `create_project`; creating a project additionally requires `billing_account` and exactly one of `organization_id` or `folder_id`. Omit optional IDs with literal `null`, not `""`.
 - [ ] Review `create_vpc`, `enable_cloud_nat`, `enable_iap_ssh`, `enable_admin_ingress`, and `enable_bastion`. Reusing resources requires additional inputs in the [workflow checklists](docs/README-full-reference.md#before-running-edit-and-verify-inputs).
 - [ ] Review `create_service_account`, `service_account_project_roles`, `create_service_account_key`, and `write_local_credential_bundle`. The last two default to **true** and create persistent secrets; explicitly set both false for the recommended keyless posture and configure approved `workload_identity_principals`.
@@ -122,7 +123,22 @@ Set `dns_base_domain` to an owned lowercase parent domain, with or without a tra
 
 **Upgrade and ownership:** Earlier versions used `ccfgcp.<prefix>.<dns_base_domain>.` for the default zones. This change replaces those zones rather than renaming them in place: review the plan, migrate records and downstream references, and coordinate updates to public NS/DS delegation and private-zone consumers before applying. Zone replacement can cause DNS disruption; non-default records prevent destruction because `force_destroy=false`. Existing zones are not adopted. Inspect existing public/private zones for matching names and domains; disable the relevant default flag if another system already owns that zone. Import or migrate only with an explicit ownership plan. Disabling a flag also destroys its managed zone (and fails if it contains non-default records); changing the prefix or domain can replace zones and invalidate delegation.
 
-Route 53 delegation is not automatic. An optional [independent Terraform root](route53-delegation/README.md) can create the public child NS record in an explicitly selected AWS account and parent zone, using the GCP public zone's output name servers. It requires operator inspection of existing NS and DS records and does not adopt existing records. Alternatively, a DNS owner can delegate manually. The default CCF public zone does not enable DNSSEC; stale DS records can break resolution. Verify resolution after propagation. Before replacing or destroying the public zone, coordinate delegation updates or removal in the separate Route 53 state; the GCP root cannot remove it.
+Parent delegation now defaults on, using Route 53. Set `parent_dns_zone_name` to the existing public parent DNS name; it must uniquely identify a public zone in the account selected by the credentials. Put both required credentials in your protected, untracked `terraform.tfvars`:
+
+```hcl
+parent_dns_zone_name      = "example.com"
+route53_access_key_id     = "<access-key-id>"
+route53_secret_access_key = "<secret-access-key>"
+# route53_session_token   = "<session-token>" # temporary credentials
+```
+
+Alternatively use `TF_VAR_route53_access_key_id`, `TF_VAR_route53_secret_access_key` and optionally `TF_VAR_route53_session_token`. The explicit access key and secret are required; do not rely on ambient AWS credentials. Set `route53_region` if needed (default `us-east-1`). Never commit credentials; protect tfvars, plans and state.
+
+Before creating a delegation, verify the AWS identity and inspect the parent for both child NS and DS records. Route 53 rejects an existing NS rather than adopting it, but does not check for a stale DS. The default child zone has DNSSEC disabled, so a DS can break resolution. Verify resolution after propagation.
+
+For a Cloud DNS parent, set `parent_dns_provider = "google"` and `parent_dns_managed_zone` to the existing public managed-zone resource name; `parent_dns_project_id` defaults to `project_id` when empty. After confirming no child NS or DS exists, set `confirm_no_existing_parent_ns_or_ds = true`. The Google provider overwrites existing same-type records when creating a record set, so this is an operator attestation, not automatic detection; coordinate exclusive ownership and prevent concurrent changes between inspection and apply. The selected parent must be public and a strict ancestor of the child. Ensure the caller has Cloud DNS permissions in the parent project.
+
+**Upgrade:** Existing deployments must set `create_parent_dns_delegation = false` before upgrading to preserve manual delegation or delegation managed by the [independent Route 53 root](route53-delegation/README.md). Never let both roots manage the same record. Do not enable delegation over an existing record without an approved ownership migration; back up state and inspect the plan. Disabling delegation after the root manages it destroys its NS record. Coordinate parent updates before changing or destroying the child zone.
 
 Using the same prefix and parent domain on multiple clouds yields the same child name. Independent public zones cannot each own that same parent NS delegation; use distinct prefixes or an explicitly coordinated shared DNS ownership strategy.
 

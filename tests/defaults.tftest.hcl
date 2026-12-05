@@ -2,7 +2,8 @@ mock_provider "google" {}
 mock_provider "local" {}
 
 variables {
-  dns_base_domain = "example.com"
+  dns_base_domain              = "example.com"
+  create_parent_dns_delegation = false
 }
 
 run "safe_defaults" {

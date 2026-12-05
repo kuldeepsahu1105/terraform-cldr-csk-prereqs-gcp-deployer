@@ -5,7 +5,8 @@
 
 | Name | Version |
 |------|---------|
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.7.0, < 2.0.0 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0, < 2.0.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | ~> 5.0 |
 | <a name="requirement_google"></a> [google](#requirement\_google) | ~> 6.0 |
 | <a name="requirement_local"></a> [local](#requirement\_local) | ~> 2.5 |
 
@@ -13,6 +14,7 @@
 
 | Name | Version |
 |------|---------|
+| <a name="provider_aws"></a> [aws](#provider\_aws) | ~> 5.0 |
 | <a name="provider_google"></a> [google](#provider\_google) | ~> 6.0 |
 | <a name="provider_local"></a> [local](#provider\_local) | ~> 2.5 |
 | <a name="provider_terraform"></a> [terraform](#provider\_terraform) | n/a |
@@ -33,6 +35,8 @@
 
 | Name | Type |
 |------|------|
+| [aws_route53_record.delegation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/route53_record) | resource |
+| [google_dns_record_set.ccf_parent_delegation](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/dns_record_set) | resource |
 | [google_project.this](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project) | resource |
 | [google_project_service.dns_parent](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_service) | resource |
 | [google_project_service.required](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_service) | resource |
@@ -43,6 +47,8 @@
 | [terraform_data.filestore_configuration](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
 | [terraform_data.identity_configuration](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
 | [terraform_data.targeted_ingress_configuration](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
+| [aws_route53_zone.parent](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/route53_zone) | data source |
+| [google_dns_managed_zone.parent](https://registry.terraform.io/providers/hashicorp/google/latest/docs/data-sources/dns_managed_zone) | data source |
 
 ## Inputs
 
@@ -69,18 +75,19 @@
 | <a name="input_ccf_robot_access_key"></a> [ccf\_robot\_access\_key](#input\_ccf\_robot\_access\_key) | Sensitive conditional input. Required when hosted registration is enabled; otherwise leave null. | `string` | `null` | no |
 | <a name="input_ccf_robot_secret_key"></a> [ccf\_robot\_secret\_key](#input\_ccf\_robot\_secret\_key) | Sensitive conditional input. Required when hosted registration is enabled; otherwise leave null. | `string` | `null` | no |
 | <a name="input_ccf_transport_script"></a> [ccf\_transport\_script](#input\_ccf\_transport\_script) | Required only in script mode. Set the verified transport executable path; otherwise leave null. | `string` | `null` | no |
+| <a name="input_confirm_no_existing_parent_ns_or_ds"></a> [confirm\_no\_existing\_parent\_ns\_or\_ds](#input\_confirm\_no\_existing\_parent\_ns\_or\_ds) | Confirm that the Google parent has no existing NS or DS record at the child name after inspecting it. | `bool` | `false` | no |
+| <a name="input_create_parent_dns_delegation"></a> [create\_parent\_dns\_delegation](#input\_create\_parent\_dns\_delegation) | Create the CCF public zone's parent NS delegation; disable for manual or separately managed delegation. | `bool` | `true` | no |
 | <a name="input_create_project"></a> [create\_project](#input\_create\_project) | Optional. Keep false to reuse project\_id. Set true only with billing\_account and exactly one of organization\_id or folder\_id. | `bool` | `false` | no |
 | <a name="input_create_service_account"></a> [create\_service\_account](#input\_create\_service\_account) | Operational default. Keep true to create the downstream identity. Set false only with existing\_service\_account\_email and with key/bundle creation disabled. | `bool` | `true` | no |
 | <a name="input_create_service_account_key"></a> [create\_service\_account\_key](#input\_create\_service\_account\_key) | Operational default creates a JSON key. Set false together with write\_local\_credential\_bundle=false for WIF when the downstream consumer supports it; the documented CCF Google credential form requires a JSON key. | `bool` | `true` | no |
 | <a name="input_create_vpc"></a> [create\_vpc](#input\_create\_vpc) | Keep true to create <prefix>-vpc. Set false only when reusing a VPC, and then set existing\_network. | `bool` | `true` | no |
 | <a name="input_credential_bundle_filename"></a> [credential\_bundle\_filename](#input\_credential\_bundle\_filename) | Optional bundle filename override. Leave null for <prefix>-gcp-credentials.json; set only a .json basename, not a path. | `string` | `null` | no |
-| <a name="input_dns_base_domain"></a> [dns\_base\_domain](#input\_dns\_base\_domain) | Parent DNS domain for \<prefix\>.\<base-domain\>; required when either CCF DNS zone is enabled. | `string` | `null` | no |
+| <a name="input_dns_base_domain"></a> [dns\_base\_domain](#input\_dns\_base\_domain) | Parent DNS domain for <prefix>.<base-domain>; required when either CCF DNS zone is enabled. | `string` | `null` | no |
 | <a name="input_dns_zones"></a> [dns\_zones](#input\_dns\_zones) | Additional managed zones, independent of the default CCF zones. | <pre>map(object({<br/>    dns_name           = string<br/>    visibility         = optional(string, "private")<br/>    description        = optional(string)<br/>    network_self_links = optional(list(string), [])<br/>    force_destroy      = optional(bool, false)<br/>    enable_dnssec      = optional(bool, true)<br/>    labels             = optional(map(string), {})<br/>    parent_zone_name   = optional(string)<br/>    parent_project_id  = optional(string)<br/>  }))</pre> | `{}` | no |
 | <a name="input_enable_admin_ingress"></a> [enable\_admin\_ingress](#input\_enable\_admin\_ingress) | Optional direct admin ingress. Keep false for IAP-only access. When true, admin\_source\_cidrs must contain restricted CIDRs. | `bool` | `false` | no |
 | <a name="input_enable_bastion"></a> [enable\_bastion](#input\_enable\_bastion) | Optional. Set true to create a private administration VM; then review bastion subnet, zone, OS Login, and users. | `bool` | `false` | no |
 | <a name="input_enable_ccf_private_dns"></a> [enable\_ccf\_private\_dns](#input\_enable\_ccf\_private\_dns) | Create the CCF private Cloud DNS zone attached to the selected VPC. | `bool` | `true` | no |
 | <a name="input_enable_ccf_public_dns"></a> [enable\_ccf\_public\_dns](#input\_enable\_ccf\_public\_dns) | Create the CCF public Cloud DNS zone. | `bool` | `true` | no |
-| <a name="input_enable_targeted_ingress"></a> [enable\_targeted\_ingress](#input\_enable\_targeted\_ingress) | Opt in to specified CIDRs for the created bastion, Filestore NFS exports, and explicitly tagged VMs. | `bool` | `false` | no |
 | <a name="input_enable_cloud_nat"></a> [enable\_cloud\_nat](#input\_enable\_cloud\_nat) | Keep true for managed private egress. Set false only when another egress path already exists. | `bool` | `true` | no |
 | <a name="input_enable_filestore"></a> [enable\_filestore](#input\_enable\_filestore) | Optional. Set true to create a managed NFS share equivalent to the AWS EFS prerequisite. | `bool` | `false` | no |
 | <a name="input_enable_hosted_ccf_registration"></a> [enable\_hosted\_ccf\_registration](#input\_enable\_hosted\_ccf\_registration) | Keep false until a verified hosted CCF API contract is available. When true, populate all required CCF and credential inputs. | `bool` | `false` | no |
@@ -89,6 +96,7 @@
 | <a name="input_enable_os_login"></a> [enable\_os\_login](#input\_enable\_os\_login) | Keep true for IAM-managed bastion access. Set false only when another SSH identity mechanism is intentionally managed. | `bool` | `true` | no |
 | <a name="input_enable_required_apis"></a> [enable\_required\_apis](#input\_enable\_required\_apis) | Keep true to enable APIs required by selected features. Set false only when API lifecycle is managed externally. | `bool` | `true` | no |
 | <a name="input_enable_storage"></a> [enable\_storage](#input\_enable\_storage) | Optional. Set true when downstream workflows require a managed GCS artifact bucket. | `bool` | `false` | no |
+| <a name="input_enable_targeted_ingress"></a> [enable\_targeted\_ingress](#input\_enable\_targeted\_ingress) | Opt in to specified CIDRs for the created bastion, Filestore NFS exports, and explicitly tagged VMs. | `bool` | `false` | no |
 | <a name="input_existing_network"></a> [existing\_network](#input\_existing\_network) | Conditional. Required when create\_vpc=false; set a network name/self-link. Leave null when creating the VPC. | `string` | `null` | no |
 | <a name="input_existing_service_account_email"></a> [existing\_service\_account\_email](#input\_existing\_service\_account\_email) | Conditional. Required when create\_service\_account=false; otherwise leave null. | `string` | `null` | no |
 | <a name="input_filestore_allowed_cidrs"></a> [filestore\_allowed\_cidrs](#input\_filestore\_allowed\_cidrs) | Conditional NFS client CIDRs. Leave empty to allow only the configured subnet CIDRs. | `set(string)` | `[]` | no |
@@ -102,10 +110,18 @@
 | <a name="input_nat_min_ports_per_vm"></a> [nat\_min\_ports\_per\_vm](#input\_nat\_min\_ports\_per\_vm) | Optional NAT sizing. Update only when workload port allocation requires it; must be a power of two from 32 to 65536. | `number` | `64` | no |
 | <a name="input_network_project_id"></a> [network\_project\_id](#input\_network\_project\_id) | Optional Shared VPC host project. Set when network resources belong to another project; otherwise leave null. | `string` | `null` | no |
 | <a name="input_organization_id"></a> [organization\_id](#input\_organization\_id) | Conditional. When create\_project=true, set this or folder\_id, not both. Leave null when reusing a project or using folder\_id. | `string` | `null` | no |
+| <a name="input_parent_dns_managed_zone"></a> [parent\_dns\_managed\_zone](#input\_parent\_dns\_managed\_zone) | Existing public Cloud DNS parent managed-zone resource name. | `string` | `""` | no |
+| <a name="input_parent_dns_project_id"></a> [parent\_dns\_project\_id](#input\_parent\_dns\_project\_id) | Project containing the Cloud DNS parent zone; empty uses project\_id. | `string` | `""` | no |
+| <a name="input_parent_dns_provider"></a> [parent\_dns\_provider](#input\_parent\_dns\_provider) | Parent DNS provider: route53 or google. | `string` | `"route53"` | no |
+| <a name="input_parent_dns_zone_name"></a> [parent\_dns\_zone\_name](#input\_parent\_dns\_zone\_name) | DNS name of the existing public Route 53 parent zone. | `string` | `""` | no |
 | <a name="input_prefix"></a> [prefix](#input\_prefix) | Required deployment identity. Update once per environment; it derives default names, labels, and artifact filenames. | `string` | `"cldr-csk"` | no |
 | <a name="input_project_id"></a> [project\_id](#input\_project\_id) | Required. Set to the GCP project ID to create or reuse. | `string` | n/a | yes |
 | <a name="input_project_name"></a> [project\_name](#input\_project\_name) | Optional. Set only when create\_project=true and a display name different from project\_id is required; otherwise leave null. | `string` | `null` | no |
 | <a name="input_region"></a> [region](#input\_region) | Required deployment region used by regional resources unless a resource-specific region is provided. | `string` | `"us-central1"` | no |
+| <a name="input_route53_access_key_id"></a> [route53\_access\_key\_id](#input\_route53\_access\_key\_id) | Route 53 access key ID, supplied in protected tfvars or TF\_VAR\_route53\_access\_key\_id. | `string` | `""` | no |
+| <a name="input_route53_region"></a> [route53\_region](#input\_route53\_region) | AWS provider region for Route 53. | `string` | `"us-east-1"` | no |
+| <a name="input_route53_secret_access_key"></a> [route53\_secret\_access\_key](#input\_route53\_secret\_access\_key) | Route 53 secret access key, supplied in protected tfvars or TF\_VAR\_route53\_secret\_access\_key. | `string` | `""` | no |
+| <a name="input_route53_session_token"></a> [route53\_session\_token](#input\_route53\_session\_token) | Optional session token for temporary Route 53 credentials. | `string` | `""` | no |
 | <a name="input_routing_mode"></a> [routing\_mode](#input\_routing\_mode) | Optional VPC dynamic routing mode. Keep REGIONAL unless GLOBAL routing is explicitly required. | `string` | `"REGIONAL"` | no |
 | <a name="input_service_account_id"></a> [service\_account\_id](#input\_service\_account\_id) | Optional created-account ID override. Leave null for the prefix-derived value; set only when an explicit ID is required. | `string` | `null` | no |
 | <a name="input_service_account_project_roles"></a> [service\_account\_project\_roles](#input\_service\_account\_project\_roles) | Update only from authenticated Cloudera requirements. Empty grants no project-level permissions; do not add guessed broad roles. | `set(string)` | `[]` | no |

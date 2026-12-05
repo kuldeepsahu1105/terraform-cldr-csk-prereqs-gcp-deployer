@@ -4,6 +4,7 @@ mock_provider "local" {}
 variables {
   project_id                    = "example-csk-project"
   dns_base_domain               = "example.com"
+  create_parent_dns_delegation  = false
   write_artifacts               = false
   create_service_account_key    = false
   write_local_credential_bundle = false
