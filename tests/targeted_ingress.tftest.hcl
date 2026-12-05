@@ -1,5 +1,6 @@
 mock_provider "google" {}
 mock_provider "local" {}
+mock_provider "tls" {}
 
 variables {
   project_id                    = "example-csk-project"
@@ -8,6 +9,10 @@ variables {
   write_artifacts               = false
   create_service_account_key    = false
   write_local_credential_bundle = false
+  enable_admin_ingress          = false
+  enable_bastion                = false
+  enable_storage                = false
+  enable_filestore              = false
 }
 
 run "disabled_by_default" {

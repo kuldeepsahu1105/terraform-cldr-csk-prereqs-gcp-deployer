@@ -208,18 +208,18 @@ variable "nat_min_ports_per_vm" {
 }
 
 variable "enable_admin_ingress" {
-  description = "Optional direct admin ingress. Keep false for IAP-only access. When true, admin_source_cidrs must contain restricted CIDRs."
+  description = "Direct admin ingress is enabled by default and requires restricted admin_source_cidrs. Set false for IAP-only access."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "admin_source_cidrs" {
-  description = "Conditional. Populate only when enable_admin_ingress=true. Use trusted restricted CIDRs; 0.0.0.0/0 is rejected."
+  description = "Required when enable_admin_ingress=true. Use trusted restricted CIDRs; unrestricted /0 ranges are rejected."
   type        = list(string)
   default     = []
   validation {
-    condition     = alltrue([for cidr in var.admin_source_cidrs : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
-    error_message = "admin_source_cidrs must contain valid restricted CIDRs; 0.0.0.0/0 is prohibited."
+    condition     = alltrue([for cidr in var.admin_source_cidrs : can(cidrhost(cidr, 0)) && try(tonumber(split("/", cidr)[1]) > 0, false)])
+    error_message = "admin_source_cidrs must contain valid restricted CIDRs; unrestricted /0 ranges are prohibited."
   }
 }
 
@@ -280,9 +280,15 @@ variable "enable_iap_ssh" {
 ## =============================================================================
 
 variable "enable_bastion" {
-  description = "Optional. Set true to create a private administration VM; then review bastion subnet, zone, OS Login, and users."
+  description = "Create an administration VM by default. Review its subnet, zone, OS Login, users, and public access."
   type        = bool
-  default     = false
+  default     = true
+}
+
+variable "enable_bastion_bootstrap" {
+  description = "Install the bastion startup tools at boot. Set false when VM setup is managed externally."
+  type        = bool
+  default     = true
 }
 
 variable "bastion_subnet_key" {
@@ -292,9 +298,9 @@ variable "bastion_subnet_key" {
 }
 
 variable "bastion_machine_type" {
-  description = "Conditional bastion machine type. Update only when enable_bastion=true and e2-small is insufficient."
+  description = "Bastion machine type. Review capacity for bootstrap and workload needs."
   type        = string
-  default     = "e2-small"
+  default     = "e2-medium"
 }
 
 variable "bastion_zone" {
@@ -304,15 +310,35 @@ variable "bastion_zone" {
 }
 
 variable "bastion_assign_public_ip" {
-  description = "High-risk option. Keep false for private IAP access; set true only with an approved public-access exception."
+  description = "Assign a public IP to the bastion by default. Set false and disable direct admin ingress for private IAP access."
+  type        = bool
+  default     = true
+}
+
+variable "enable_os_login" {
+  description = "Set true for IAM-managed bastion access instead of the default instance-metadata SSH key."
   type        = bool
   default     = false
 }
 
-variable "enable_os_login" {
-  description = "Keep true for IAM-managed bastion access. Set false only when another SSH identity mechanism is intentionally managed."
-  type        = bool
-  default     = true
+variable "bastion_ssh_username" {
+  description = "Linux username for instance-metadata SSH access when OS Login is disabled."
+  type        = string
+  default     = "cloudera"
+  validation {
+    condition     = can(regex("^[a-z_][a-z0-9_-]{0,30}$", var.bastion_ssh_username)) && var.bastion_ssh_username != "root"
+    error_message = "bastion_ssh_username must be a non-root Linux username."
+  }
+}
+
+variable "bastion_ssh_private_key_file" {
+  description = "Optional existing SSH private key path. Null generates a key in the execution directory when the bastion uses instance-metadata SSH."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.bastion_ssh_private_key_file == null ? true : trimspace(var.bastion_ssh_private_key_file) != ""
+    error_message = "bastion_ssh_private_key_file must be null or a non-empty path."
+  }
 }
 
 variable "bastion_ssh_users" {
@@ -320,8 +346,8 @@ variable "bastion_ssh_users" {
   type        = set(string)
   default     = []
   validation {
-    condition     = alltrue([for member in var.bastion_ssh_users : can(regex("^(user|group|serviceAccount):", member))])
-    error_message = "bastion_ssh_users must use IAM member syntax."
+    condition     = alltrue([for member in var.bastion_ssh_users : can(regex("^(user|group|serviceAccount):[^<>[:space:]@]+@[^<>[:space:]@]+$", member))])
+    error_message = "bastion_ssh_users must use IAM member syntax with a valid account email, not a placeholder."
   }
 }
 
@@ -386,9 +412,9 @@ variable "workload_identity_principals" {
 ## =============================================================================
 
 variable "enable_storage" {
-  description = "Optional. Set true when downstream workflows require a managed GCS artifact bucket."
+  description = "Create a managed GCS artifact bucket by default; set false to omit it."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "storage_bucket_name" {
@@ -418,9 +444,9 @@ variable "storage_retention_days" {
 }
 
 variable "enable_filestore" {
-  description = "Optional. Set true to create a managed NFS share equivalent to the AWS EFS prerequisite."
+  description = "Create a separately billed managed NFS share by default; set false to omit it."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "filestore_location" {
@@ -485,8 +511,30 @@ variable "enable_ccf_private_dns" {
   default     = true
 }
 
+variable "ccf_dns_base_domain" {
+  description = "Owned DNS base used to form the CCF child zone <prefix>.<ccf_dns_base_domain>; required when either CCF zone is enabled."
+  type        = string
+  default     = null
+  validation {
+    condition = var.ccf_dns_base_domain == null ? true : (
+      length(trimsuffix(var.ccf_dns_base_domain, ".")) <= 253 &&
+      alltrue([for label in split(".", trimsuffix(var.ccf_dns_base_domain, ".")) :
+        length(label) <= 63 && can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", label))
+      ]) &&
+      length(split(".", trimsuffix(var.ccf_dns_base_domain, "."))) >= 2
+    )
+    error_message = "ccf_dns_base_domain must be a lowercase DNS domain with at least two valid labels and an optional trailing dot."
+  }
+  validation {
+    condition = var.ccf_dns_base_domain == null || var.dns_base_domain == null ? true : (
+      trimsuffix(var.ccf_dns_base_domain, ".") == trimsuffix(var.dns_base_domain, ".")
+    )
+    error_message = "ccf_dns_base_domain and its legacy alias dns_base_domain must match when both are set."
+  }
+}
+
 variable "dns_base_domain" {
-  description = "Parent DNS domain for <prefix>.<base-domain>; required when either CCF DNS zone is enabled."
+  description = "Legacy alias for ccf_dns_base_domain. Use ccf_dns_base_domain in new configurations."
   type        = string
   default     = null
   validation {
@@ -522,18 +570,35 @@ variable "parent_dns_provider" {
 }
 
 variable "parent_dns_zone_name" {
-  description = "DNS name of the existing public Route 53 parent zone."
+  description = "Legacy alias for route53_parent_zone_domain. Use route53_parent_zone_domain in new configurations."
   type        = string
   default     = ""
   validation {
-    condition = !(var.create_parent_dns_delegation && var.parent_dns_provider == "route53") || (
+    condition = !(var.create_parent_dns_delegation && var.parent_dns_provider == "route53") || var.route53_parent_zone_domain != "" || (
       length(trimsuffix(var.parent_dns_zone_name, ".")) <= 253 &&
       length(split(".", trimsuffix(var.parent_dns_zone_name, "."))) >= 2 &&
       alltrue([for label in split(".", trimsuffix(var.parent_dns_zone_name, ".")) :
         length(label) <= 63 && can(regex("(?i)^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", label))
       ])
     )
-    error_message = "Set parent_dns_zone_name to a valid public Route 53 parent DNS name."
+    error_message = "Set route53_parent_zone_domain (or its legacy alias parent_dns_zone_name) to a valid public Route 53 parent DNS name."
+  }
+}
+
+variable "route53_parent_zone_domain" {
+  description = "DNS name of the existing public Route 53 hosted zone where the CCF child NS delegation is created."
+  type        = string
+  default     = ""
+  nullable    = false
+  validation {
+    condition = var.route53_parent_zone_domain == "" ? true : (
+      length(trimsuffix(var.route53_parent_zone_domain, ".")) <= 253 &&
+      length(split(".", trimsuffix(var.route53_parent_zone_domain, "."))) >= 2 &&
+      alltrue([for label in split(".", trimsuffix(var.route53_parent_zone_domain, ".")) :
+        length(label) <= 63 && can(regex("(?i)^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", label))
+      ])
+    )
+    error_message = "route53_parent_zone_domain must be a valid public Route 53 parent DNS name."
   }
 }
 

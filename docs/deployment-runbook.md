@@ -1,6 +1,10 @@
 # GCP prerequisites deployment runbook
 
-This runbook gives three ways to provision the same **default GCP resource set** as `terraform.tfvars.sample`: Terraform automation, Google Cloud Console, or `gcloud`. The normal path reuses an existing project and creates a custom VPC, two private-access/flow-logged regional subnets, Cloud NAT, internal and IAP SSH firewall rules, and the downstream service account. It does not install CSK, CCF, AWC, or Kubernetes.
+This runbook covers Terraform automation, Google Cloud Console, and `gcloud`. The common base reuses an existing project and creates a custom VPC, two private-access/flow-logged regional subnets, Cloud NAT, internal and IAP SSH firewall rules, and the downstream service account. The sample also enables a public-addressed bastion, restricted direct SSH, bucket, Filestore, and public/private DNS; for manual provisioning follow the corresponding component sections below. It does not install CSK, CCF, AWC, DS, or Kubernetes.
+
+The default bastion, bucket, Filestore, and DNS incur charges; BASIC_HDD Filestore provisions at least 1024 GiB. Set their respective feature flags false to omit them; disabling the public CCF zone also requires disabling parent delegation. `dns_zones = {}` omits only additional zones. Replace the trusted SSH CIDR and DNS inputs with approved values and arrange DNS delegation. GCP subnets are not classified as public or private like AWS subnets: VM external IPs, routes, and firewall rules govern internet connectivity, while Cloud NAT provides outbound access for VMs without external IPs. The sample does not grant undocumented project roles.
+
+Existing deployments can retain the earlier bastion, ingress, and storage profile by explicitly setting `enable_bastion = false`, `enable_admin_ingress = false`, `enable_storage = false`, and `enable_filestore = false` before planning. If retaining an already-enabled bastion's earlier behavior, set `enable_os_login = true`, `bastion_assign_public_ip = false`, `enable_bastion_bootstrap = false`, and `bastion_machine_type = "e2-small"`, and review IAM and access. Review the separate [DNS migration and delegation guidance](../README.md#ccf-dns-zones-and-delegation) and any newly proposed resources and public exposure.
 
 The sample also creates a service-account key and a local credential bundle by default. That is an operational handoff choice, not a production recommendation. The [credential profile section](#credential-profile) explains how to select the same posture across deployment methods.
 
@@ -54,7 +58,7 @@ vi terraform.tfvars
 
 Set `project_id` to the real target project and review `region`, `prefix`, subnet ranges, credential profile, and all optional feature switches. Keep the normal self-managed flow at `enable_hosted_ccf_registration = false`. Do not add product roles to `service_account_project_roles` without authenticated Cloudera requirements.
 
-The following is the local operator sequence. Run `terraform test` only in a clean checkout without operator variable overrides; the checked-in mocks do not make an enabled hosted `script` transport safe.
+The following is the local operator sequence. Run `make test` only in a clean checkout without operator variable overrides; the checked-in mocks do not make an enabled hosted `script` transport safe.
 
 ```bash
 terraform fmt -check -recursive
@@ -62,7 +66,7 @@ terraform init -backend=false
 terraform validate
 bash tests/cloud_dns_sync.sh
 ./scripts/check-sensitive-artifacts.sh
-terraform test
+make test
 ```
 
 `-backend=false` is for validation only. After arranging the organization's approved remote backend and authentication, initialize it, plan, review, and apply through the protected process:
@@ -102,21 +106,21 @@ Use this route only when a human will own each resource manually. Do not create 
 
 ### Optional components in Console
 
-The default sample does not create these. Select only the rows enabled in the deployment's Terraform inputs and review pricing, IAM, and network impacts first.
+The sample enables all four components below; replace its required placeholders first. Select only the rows enabled in the deployment's Terraform inputs and review pricing, IAM, and network impacts first.
 
 | Optional surface | Terraform input | Console outcome to match |
 |---|---|---|
-| Bastion | `enable_bastion = true` | Debian 12 VM on the selected subnet, no external IP by default, Shielded VM, OS Login, `<prefix>-admin` tag, dedicated service account, IAP API enabled, and access limited to approved users through IAP. |
+| Bastion | `enable_bastion = true` | Debian 12 VM on the selected subnet, external IP, Shielded VM, instance-metadata SSH key, `<prefix>-admin` tag, dedicated service account, IAP API, and restricted SSH ingress for approved source CIDRs. See the [bastion access and bootstrap notes](../README.md#bastion-access-and-bootstrap) for key handling and tools. |
 | Object storage | `enable_storage = true` | Regional Standard bucket, uniform bucket-level access, public access prevention, versioning, lifecycle cleanup of older versions, optional retention, and bucket-scoped `roles/storage.objectAdmin` for the downstream identity. |
 | Managed NFS | `enable_filestore = true` | Filestore BASIC_HDD (minimum 1024 GiB) or BASIC_SSD (minimum 2560 GiB), attached to this VPC, NFS restricted to configured CIDRs, read/write, root squash enabled. Review zone support and cost. |
-| DNS | Set `dns_base_domain`, or disable both CCF DNS flags | Default public and VPC-attached private zones use `<prefix>.<base-domain>.`; see [ownership, migration, and delegation](../README.md#ccf-dns-zones-and-delegation). Additional zones use `dns_zones`. |
+| DNS | Set `ccf_dns_base_domain` and parent delegation inputs, or disable both CCF DNS flags and `create_parent_dns_delegation` | Default public and VPC-attached private zones use `<prefix>.<base-domain>.`; parent delegation defaults to Route 53, with Google Cloud DNS available optionally. See [ownership, migration, and delegation](../README.md#ccf-dns-zones-and-delegation). Additional zones use `dns_zones`. |
 | Hosted CCF handoff | `enable_hosted_ccf_registration = true` | Not a normal infrastructure prerequisite. Enable only with authenticated API/credential contract details. Manual mode validates metadata but sends no request; script mode executes an external operator-supplied transport. |
 
 The Cloudera CCF CNAME helper is a separate operator action, not a zone-creation mechanism. See [CCF Cloud DNS record sync](../README.md#ccf-cloud-dns-record-sync).
 
 ## 3. `gcloud` CLI copy/paste path
 
-This sequence creates the same default resources shown above. It is intentionally not an automatic retry/apply script: stop at the first error, verify the existing resource state, and do not rerun creation commands blindly. If the VPC or any resource already exists, use the reuse/inspection path instead of trying to recreate it.
+This sequence creates the common base resources shown above; use the component additions below for the sample's bastion, bucket, Filestore, and DNS. It is intentionally not an automatic retry/apply script: stop at the first error, verify the existing resource state, and do not rerun creation commands blindly. If the VPC or any resource already exists, use the reuse/inspection path instead of trying to recreate it.
 
 The copy-paste network commands are for a new custom VPC. For an existing or Shared VPC, do not run the network/subnet creation commands; follow the existing-network inputs in the [full reference](README-full-reference.md#common-and-workflow-specific-checklist) and use only approved host-project permissions.
 
@@ -352,7 +356,7 @@ gcloud filestore instances create "${PREFIX}-filestore" \
   --flags-file=/tmp/filestore-flags.json
 ```
 
-**Cloud DNS:** Terraform creates both CCF zones by default when `dns_base_domain` is supplied, with Route 53 parent delegation enabled by default. See the [ownership and input guidance](../README.md#ccf-dns-zones-and-delegation). The following manual example instead illustrates an additional public zone and Google-hosted parent delegation; do not create duplicates of Terraform-owned zones. For a private zone, specify `--visibility=private --networks="$VPC_NAME"`. Do not let Terraform and manual commands own the same recordsets.
+**Cloud DNS:** Terraform creates both CCF zones by default when `ccf_dns_base_domain` is supplied, with Route 53 parent delegation enabled by default. See the [ownership and input guidance](../README.md#ccf-dns-zones-and-delegation). The following manual example instead illustrates an additional public zone and Google-hosted parent delegation; do not create duplicates of Terraform-owned zones. For a private zone, specify `--visibility=private --networks="$VPC_NAME"`. Do not let Terraform and manual commands own the same recordsets.
 
 ```bash
 DNS_NAME="csk.example.com."       # Replace with the delegated child domain.
@@ -390,16 +394,16 @@ gcloud dns record-sets create "$DNS_NAME" \
   --rrdatas="$NS_SERVERS"
 ```
 
-For a private zone instead, use a unique zone name, `--visibility=private --networks="$VPC_NAME"`, and omit DNSSEC and parent delegation. The [DNS sync helper](../scripts/ccf-dns/sync-records.sh) manages selected CNAMEs only and defaults to dry-run.
+For a private zone instead, use a unique zone name, `--visibility=private --networks="$VPC_NAME"`, and omit DNSSEC and parent delegation. The [DNS sync helper](../scripts/ccf-dns/sync-records.sh) manages selected A or CNAME records and defaults to dry-run.
 
-**Bastion:** it is disabled by default. If required, use the Terraform configuration or follow the matching Console values: Debian 12, selected subnet, no external address, Shielded VM, OS Login, dedicated service account, `<prefix>-admin` tag, IAP-only ingress, and individually approved OS Login/IAP IAM members. Do not add direct SSH ingress from the internet.
+**Bastion:** the default enables it with an external IP and restricted direct SSH. When selected, use the Terraform configuration or follow the matching Console values: Debian 12, selected subnet, Shielded VM, instance-metadata public SSH key, dedicated service account, `<prefix>-admin` tag, and SSH firewall access limited to trusted CIDRs. The manual path must independently generate and protect its private key, install the [startup script](../modules/network/bastion-startup.sh), and verify its completion. For private IAP-only access omit the external IP and direct SSH firewall rule, and grant the necessary IAP IAM permissions.
 
 ## Ownership, parity, and handoff
 
 - Select **one owner** for each deployment: Terraform, Console, or `gcloud`. Do not use the CLI/Console steps to modify Terraform-managed resources.
 - If changing ownership, inventory and import/adopt every existing resource into Terraform state before applying. A plan that proposes recreation or replacement is a stop condition.
-- The default UI/CLI flow mirrors the default cloud resources, but cannot create Terraform's local cost/prerequisite reports, Terraform state, or provider-neutral credential bundle. Set ownership labels to the actual tool (`managed_by=terraform` for Terraform, `managed_by=manual` for Console/CLI) rather than mislabeling manually created resources.
-- Optional features are opt-in. Match their `terraform.tfvars` settings with the corresponding feature matrix/CLI section; disabled features should remain absent.
+- The UI/CLI base flow plus the selected component steps can provision corresponding cloud resources, but cannot create Terraform's local cost/prerequisite reports, Terraform state, or provider-neutral credential bundle. Set ownership labels to the actual tool (`managed_by=terraform` for Terraform, `managed_by=manual` for Console/CLI) rather than mislabeling manually created resources.
+- Match feature selections in `terraform.tfvars` with the corresponding feature matrix/CLI section; disabled features should remain absent.
 - Review current prices, quotas, org policies, CIDR ownership, API enablement, IAM grants, and deletion/retention settings before execution. Stop on any mismatch; never broaden access to work around a permission error.
 
 ## Official CLI references

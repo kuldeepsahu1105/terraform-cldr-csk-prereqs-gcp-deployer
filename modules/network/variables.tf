@@ -32,9 +32,21 @@ variable "targeted_ingress_source_cidrs" { type = list(string) }
 variable "targeted_ingress_target_tags" { type = list(string) }
 variable "enable_iap_ssh" { type = bool }
 variable "enable_bastion" { type = bool }
+variable "enable_bastion_bootstrap" {
+  type     = bool
+  nullable = false
+}
 variable "bastion_subnet_key" { type = string }
 variable "bastion_machine_type" { type = string }
 variable "bastion_zone" { type = string }
 variable "bastion_assign_public_ip" { type = bool }
 variable "enable_os_login" { type = bool }
 variable "bastion_ssh_users" { type = set(string) }
+variable "bastion_ssh_username" {
+  type    = string
+  default = "cloudera"
+}
+variable "bastion_ssh_public_key" {
+  type    = string
+  default = null
+}

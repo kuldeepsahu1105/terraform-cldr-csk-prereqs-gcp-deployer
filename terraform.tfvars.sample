@@ -55,6 +55,9 @@ network_project_id = null
 routing_mode = "REGIONAL"
 
 ### UPDATE: Review CIDRs before apply.
+### GCP subnets are not inherently public or private: internet access depends on
+### VM external IPs, routes, and firewall rules. Cloud NAT supplies outbound
+### access without adding the AWS-style public subnet or Internet Gateway.
 ### TO CREATE A SUBNET: keep create=true (implicit) and set cidr.
 ### TO REUSE A SUBNET: set create=false, remove cidr, and set the full
 ### projects/.../regions/.../subnetworks/... existing_self_link.
@@ -83,13 +86,15 @@ enable_internal_ingress = true
 ## ADMINISTRATIVE ACCESS AND BASTION
 ## =============================================================================
 
-### DEFAULT: IAP SSH is enabled; direct internet/admin CIDR ingress is disabled.
+### SAMPLE: direct SSH is enabled for the public bastion, alongside IAP.
+### Replace <TRUSTED_SSH_CIDR> with a restricted operator CIDR before planning.
+### For IAP-only access, set enable_admin_ingress=false and
+### bastion_assign_public_ip=false, and remove the placeholder CIDR.
 enable_iap_ssh       = true
-enable_admin_ingress = false
+enable_admin_ingress = true
 
-### REQUIRED ONLY WHEN enable_admin_ingress=true.
-### Add restricted trusted CIDRs. 0.0.0.0/0 is rejected.
-admin_source_cidrs = []
+### REQUIRED WHEN enable_admin_ingress=true. 0.0.0.0/0 is rejected.
+admin_source_cidrs = ["<TRUSTED_SSH_CIDR>"]
 admin_ports        = [22]
 
 ### OPTIONAL and default off: restricted IPv4 CIDRs apply to the created
@@ -99,15 +104,21 @@ enable_targeted_ingress       = false
 targeted_ingress_source_cidrs = []
 targeted_ingress_target_tags  = []
 
-### DEFAULT: no bastion VM is created.
-### TO CREATE ONE: set enable_bastion=true, verify bastion_subnet_key, and add
-### IAM members to bastion_ssh_users when OS Login/IAP access is required.
-enable_bastion            = false
+### SAMPLE: create a public-addressed bastion, like the AWS administration VM.
+### By default Terraform generates <prefix>-bastion-ssh-key.pem in the execution
+### directory, with mode 0600. The private key is also stored in Terraform state.
+### Set bastion_ssh_private_key_file to reuse an existing unencrypted key.
+### For IAM-managed access instead, enable OS Login and configure approved
+### bastion_ssh_users; Google account emails are not needed for SSH key mode.
+enable_bastion            = true
+enable_bastion_bootstrap  = true
 bastion_subnet_key        = "services"
-bastion_machine_type      = "e2-small"
+bastion_machine_type      = "e2-medium"
 bastion_zone              = null
-bastion_assign_public_ip  = false
-enable_os_login           = true
+bastion_assign_public_ip  = true
+enable_os_login           = false
+bastion_ssh_username      = "cloudera"
+bastion_ssh_private_key_file = null
 bastion_ssh_users         = []
 
 
@@ -148,14 +159,14 @@ workload_identity_principals = []
 credential_bundle_filename = null
 
 ## =============================================================================
-## OPTIONAL STORAGE
+## STORAGE
 ## =============================================================================
 
-### DEFAULT: false creates no bucket.
-### TO CREATE STORAGE: set enable_storage=true and optionally update the values below.
+### SAMPLE: create a regional artifact bucket, like the AWS sample's S3 bucket.
+### Set false to omit it.
 ### The downstream identity receives roles/storage.objectAdmin only on the
 ### created bucket, including storage.multipartUploads.list/listParts.
-enable_storage        = false
+enable_storage        = true
 storage_bucket_name   = null
 storage_force_destroy = false
 storage_retention_days = null
@@ -164,9 +175,10 @@ storage_retention_days = null
 ### storage_retention_days=null applies no retention lock.
 ### Keep storage_force_destroy=false for production.
 
-### OPTIONAL: Managed NFS share (GCP Filestore equivalent to AWS EFS).
-### Leave disabled unless downstream workloads require shared file storage.
-enable_filestore        = false
+### SAMPLE: create managed NFS storage, analogous to the AWS sample's EFS.
+### Filestore is separately billed for provisioned capacity (at least 1024 GiB
+### for BASIC_HDD), even if empty. Set false when shared storage is not needed.
+enable_filestore        = true
 filestore_location      = null
 filestore_tier          = "BASIC_HDD"
 ### Shared VPC service-project instances require PRIVATE_SERVICE_ACCESS and
@@ -180,16 +192,21 @@ filestore_allowed_cidrs = []
 ## CLOUD DNS
 ## =============================================================================
 
-### REQUIRED unless both flags are false: set the parent DNS domain you own.
-### Both default zones use <prefix>.<dns_base_domain>.
-### Existing ccfgcp.<prefix>.<dns_base_domain> zones require migration; see README.
-dns_base_domain        = null
+### REQUIRED unless both flags are false: set a DNS base domain you own.
+### Example: prefix = "cldr-csk" and ccf_dns_base_domain = "example.com"
+### create public and private CCF zones named cldr-csk.example.com.
+### Existing ccfgcp.<prefix>.<base-domain> zones require migration; see README.
+ccf_dns_base_domain    = null
 enable_ccf_public_dns  = true
 enable_ccf_private_dns = true
 
-### Parent delegation defaults to Route 53. Inspect existing child NS and DS
-### records before enabling it; never manage the same record in two states.
-# parent_dns_zone_name      = "example.com"
+### Parent delegation defaults to Route 53. This is the DNS domain of an
+### EXISTING public hosted zone, not its hosted-zone ID. For the example above:
+### route53_parent_zone_domain = "example.com" writes an NS delegation for
+### cldr-csk.example.com into that zone. A higher ancestor can also be used.
+### Inspect existing child NS and DS records first; never manage the same
+### record in two states. The legacy input names remain supported; see README.
+# route53_parent_zone_domain = "example.com"
 # route53_access_key_id     = "<access-key-id>"     # protected tfvars only
 # route53_secret_access_key = "<secret-access-key>" # protected tfvars only
 # route53_session_token     = "<session-token>"      # temporary credentials
@@ -197,7 +214,8 @@ enable_ccf_private_dns = true
 ### and optionally TF_VAR_route53_session_token. Never commit credentials.
 ### For manual delegation or an existing separately managed delegation:
 # create_parent_dns_delegation = false
-### For a Google Cloud DNS parent instead:
+### For a Google Cloud DNS parent instead, specify its managed-zone RESOURCE
+### NAME (not its DNS domain), for example "example-com" for example.com:
 # parent_dns_provider                = "google"
 # parent_dns_managed_zone            = "example-com"
 # parent_dns_project_id              = "dns-host-project" # empty uses project_id

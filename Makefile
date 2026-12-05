@@ -19,6 +19,11 @@ dashboard-test:
 
 test: init dashboard-test
 	terraform test
+	terraform test -test-directory=tests/sample-profile -var-file=terraform.tfvars.sample
+	terraform init -backend=false -test-directory=tests/bastion-bootstrap
+	terraform test -test-directory=tests/bastion-bootstrap
+	python3 tests/bastion-bootstrap/test_download.py
+	python3 tests/ssh-override/test_key_override.py
 
 safety:
 	./scripts/check-sensitive-artifacts.sh

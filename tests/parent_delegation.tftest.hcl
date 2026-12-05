@@ -14,6 +14,7 @@ mock_provider "google" {
   }
 }
 mock_provider "local" {}
+mock_provider "tls" {}
 mock_provider "aws" {
   mock_data "aws_route53_zone" {
     defaults = {
@@ -33,6 +34,10 @@ variables {
   write_artifacts               = false
   create_service_account_key    = false
   write_local_credential_bundle = false
+  enable_admin_ingress          = false
+  enable_bastion                = false
+  enable_storage                = false
+  enable_filestore              = false
 }
 
 run "route53_default" {
@@ -48,6 +53,60 @@ run "route53_default" {
     )
     error_message = "Default delegation must create only the child NS record in the selected public Route 53 zone without overwriting."
   }
+}
+
+run "descriptive_dns_inputs" {
+  command = apply
+  variables {
+    dns_base_domain            = null
+    parent_dns_zone_name       = ""
+    ccf_dns_base_domain        = "example.com."
+    route53_parent_zone_domain = "example.com"
+  }
+  assert {
+    condition = (
+      output.ccf_dns_zones.public.dns_name == "cldr-csk.example.com." &&
+      output.ccf_dns_zones.private.dns_name == "cldr-csk.example.com." &&
+      aws_route53_record.delegation[0].name == "cldr-csk.example.com." &&
+      aws_route53_record.delegation[0].zone_id == "Z123456"
+    )
+    error_message = "Descriptive inputs must create both child zones and the Route 53 delegation."
+  }
+}
+
+run "matching_dns_aliases" {
+  command = plan
+  variables {
+    ccf_dns_base_domain        = "example.com."
+    route53_parent_zone_domain = "EXAMPLE.COM."
+  }
+}
+
+run "conflicting_base_domain_aliases" {
+  command = plan
+  variables {
+    ccf_dns_base_domain = "other.example"
+  }
+  expect_failures = [var.ccf_dns_base_domain]
+}
+
+run "conflicting_parent_domain_aliases" {
+  command = plan
+  variables {
+    route53_parent_zone_domain = "other.example"
+  }
+  expect_failures = [terraform_data.ccf_dns_configuration]
+}
+
+run "invalid_new_dns_inputs" {
+  command = plan
+  variables {
+    dns_base_domain            = null
+    parent_dns_zone_name       = ""
+    ccf_dns_base_domain        = "Bad..example.com"
+    route53_parent_zone_domain = "bad..example.com"
+  }
+  expect_failures = [var.ccf_dns_base_domain, var.route53_parent_zone_domain]
 }
 
 run "credentials_required" {

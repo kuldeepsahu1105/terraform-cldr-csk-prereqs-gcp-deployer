@@ -40,7 +40,9 @@ locals {
     if zone.parent_zone_name != null && zone.parent_project_id != null && zone.parent_project_id != var.project_id
   ])
 
-  ccf_dns_name = var.dns_base_domain == null ? null : "${var.prefix}.${trimsuffix(var.dns_base_domain, ".")}."
+  ccf_dns_base_domain        = var.ccf_dns_base_domain != null ? var.ccf_dns_base_domain : var.dns_base_domain
+  route53_parent_zone_domain = var.route53_parent_zone_domain != "" ? var.route53_parent_zone_domain : var.parent_dns_zone_name
+  ccf_dns_name               = local.ccf_dns_base_domain == null ? null : "${var.prefix}.${trimsuffix(local.ccf_dns_base_domain, ".")}."
   ccf_dns_visibilities = {
     for visibility, enabled in {
       public  = var.enable_ccf_public_dns

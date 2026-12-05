@@ -6,6 +6,7 @@ on:
       - "**/*.tf"
       - "**/*.tftest.hcl"
       - "**/*.tfvars.sample"
+      - "modules/**/*.sh"
       - "scripts/**"
       - "tests/**"
       - ".github/workflows/terraform.yml"
@@ -30,7 +31,7 @@ jobs:
       - name: Validate
         run: terraform validate
       - name: Test
-        run: terraform test
+        run: make test
       - name: Test Cloud DNS sync helper
         run: bash tests/cloud_dns_sync.sh
       - name: Reject committed credential artifacts

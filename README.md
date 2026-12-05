@@ -4,7 +4,9 @@ Production-oriented Terraform for preparing Google Cloud resources used by the n
 
 See the [changelog](CHANGELOG.md) for notable project updates.
 
-The operational default reuses an existing GCP project, creates a custom-mode VPC with private regional subnets, enables Private Google Access and flow logs, provides Cloud NAT egress, creates public and private CCF DNS zones, creates the downstream service account and JSON key, writes a mode-`0600` local credential bundle, and exposes no direct administrative ingress.
+The AWS-like defaults reuse an existing GCP project and create a custom-mode VPC with regional subnets, Private Google Access and flow logs, Cloud NAT, a public-addressed bastion, GCS bucket, Filestore share, public/private CCF DNS zones, and a downstream service account with a JSON key and mode-`0600` local credential bundle. Supply the required trusted SSH CIDR, `ccf_dns_base_domain`, and parent delegation inputs, or explicitly disable the corresponding features. These incur costs, notably Filestore's provisioned 1024 GiB minimum.
+
+GCP has no AWS-style public subnet or Internet Gateway: public access depends on VM external IPs, routes, and firewall rules. The sample uses Cloud NAT for outbound access for VMs without public IPs, while the bastion has an external IP and restricted SSH ingress. Use private IAP-only access instead if preferred. DNS delegation must be configured or handled externally. The downstream identity has no project roles until approved roles are supplied. These examples do not establish complete Cloudera product requirements.
 
 ## Prefix-driven naming
 
@@ -41,12 +43,13 @@ In `vi`, press `i` to edit, then `Esc` and `:wq` followed by Enter to save and q
 Before running Terraform:
 
 - [ ] Replace sample `project_id = "my-cloudera-platform"` with the target project; verify `region`, `prefix`, and `subnets` CIDRs rather than accepting example values blindly.
-- [ ] Set `dns_base_domain` to your owned parent domain, or explicitly disable both `enable_ccf_public_dns` and `enable_ccf_private_dns`. Existing deployments must review the DNS migration guidance below before applying.
+- [ ] Set `ccf_dns_base_domain` to your owned DNS base domain, or explicitly disable both `enable_ccf_public_dns` and `enable_ccf_private_dns`. Existing deployments must review the DNS migration guidance below before applying.
 - [ ] Configure the default Route 53 parent delegation and credentials, or explicitly disable `create_parent_dns_delegation` for manual or separately managed delegation. Disabling the public CCF zone also requires disabling delegation.
+- [ ] Replace the sample's `<TRUSTED_SSH_CIDR>` placeholder with a restricted trusted CIDR, or disable direct administrative ingress.
 - [ ] Confirm `create_project`; creating a project additionally requires `billing_account` and exactly one of `organization_id` or `folder_id`. Omit optional IDs with literal `null`, not `""`.
 - [ ] Review `create_vpc`, `enable_cloud_nat`, `enable_iap_ssh`, `enable_admin_ingress`, and `enable_bastion`. Reusing resources requires additional inputs in the [workflow checklists](docs/README-full-reference.md#before-running-edit-and-verify-inputs).
 - [ ] Review `create_service_account`, `service_account_project_roles`, `create_service_account_key`, and `write_local_credential_bundle`. The last two default to **true** and create persistent secrets; explicitly set both false for the recommended keyless posture and configure approved `workload_identity_principals`.
-- [ ] Confirm `enable_storage`, `enable_filestore`, `dns_zones`, and `enable_hosted_ccf_registration` are intentional. Filestore is separately billed and off by default; hosted registration stays off unless a verified contract and all conditional inputs are available.
+- [ ] Confirm `enable_storage`, `enable_filestore`, the CCF DNS flags and additional `dns_zones`, and `enable_hosted_ccf_registration` are intentional. Storage, separately billed Filestore, and CCF DNS zones are enabled by default. Hosted registration stays off unless a verified contract and all conditional inputs are available.
 - [ ] Arrange caller authentication and protected state/credential handling. The downstream service account this module creates is not automatically the identity running Terraform.
 
 For local caller authentication with Application Default Credentials (ADC), replace `MY_PROJECT` below with the approved quota project (normally the target project):
@@ -79,8 +82,8 @@ Do not proceed on errors or failed-check warnings. `plan` contacts GCP but does 
 - Create or reuse a GCP project.
 - Create or reuse a VPC and any mix of created/reused regional subnets.
 - Optional Cloud Router/Cloud NAT for private egress.
-- Restricted firewall policy, IAP SSH, OS Login, and optional private bastion.
-- Default public and VPC-linked private CCF Cloud DNS zones; optional additional zones, regional GCS storage, and managed NFS Filestore.
+- Restricted firewall policy, IAP SSH, optional OS Login, and a configurable bastion.
+- Default public and VPC-linked private CCF Cloud DNS zones with parent delegation; optional additional zones, regional GCS storage, and managed NFS Filestore.
 - Created or reused service account with explicitly configured project roles and optional workload-identity principals.
 - Non-secret `generated/<prefix>-csk-prerequisites.json` and `generated/<prefix>-cost-assumptions.md`.
 - Mode-0600 local credential bundle for operational handoff; default on and gitignored, with an explicit recommended WIF/no-key opt-out.
@@ -88,7 +91,7 @@ Do not proceed on errors or failed-check warnings. `plan` contacts GCP but does 
 
 See [the full reference](docs/README-full-reference.md) for per-workflow input checklists, source/generated file boundaries, security, credentials, and feature details. The [Terraform input/output reference](docs/terraform-reference.md) is generated from the module definitions.
 
-For the end-to-end automation, Google Cloud Console, and copy-paste `gcloud` procedures that provision the same default resource set, see the [deployment runbook](docs/deployment-runbook.md).
+For Terraform, Google Cloud Console, and `gcloud` procedures, see the [deployment runbook](docs/deployment-runbook.md).
 
 For Cloudera Cloud Factory's Shared VPC, JSON-key onboarding, scoped IAM, and Basic Filestore with private services access, use the [Shared VPC guide](docs/ccf-shared-vpc.md). The single-project defaults alone do not satisfy that CCF architecture.
 
@@ -103,6 +106,16 @@ create_vpc       = false
 existing_network = "projects/my-net-host/global/networks/shared-vpc"
 network_project_id = "my-net-host"
 
+# Leave administration, storage, and DNS to the existing environment.
+enable_bastion       = false
+enable_admin_ingress = false
+enable_storage       = false
+enable_filestore     = false
+enable_ccf_public_dns        = false
+enable_ccf_private_dns       = false
+create_parent_dns_delegation = false
+dns_zones                    = {}
+
 subnets = {
   csk = {
     create             = false
@@ -113,20 +126,40 @@ subnets = {
 
 The executing identity needs permission to read the reused network and subnets, and appropriate Shared VPC permissions when the network belongs to a host project.
 
+## Bastion access and bootstrap
+
+The default instance-metadata SSH mode generates `<prefix>-bastion-ssh-key.pem` in the execution directory with mode `0600`; the private key is also stored in Terraform state. Check that the generated path is not already in use before applying. Set `bastion_ssh_private_key_file` to reuse an existing unencrypted OpenSSH or PEM key instead; that key is also read into Terraform state. The generated GCP credential bundle remains under `generated/` and includes the SSH key path and public SSH command, not the SSH private key. `terraform output -raw bastion_ssh_command` also prints the connection command after apply. Protect both files and state; never commit them.
+
+No Google account email is needed for direct SSH key mode. For IAM-based access, set `enable_os_login = true` and supply approved `bastion_ssh_users` or manage their OS Login/IAP permissions separately. For private IAP-only access also set `bastion_assign_public_ip = false` and `enable_admin_ingress = false`; IAP requires appropriate IAM permissions even in SSH key mode. Organization policies may prohibit instance-metadata SSH keys.
+
+The bastion startup script installs CSK administration tools and the Cloud DNS sync helper as `csk-ccf-dns-sync`. It requires external package and release repositories and logs to `/var/log/csk-bastion-bootstrap.log`; inspect that log and the VM serial output for failures. Terraform apply does not wait for successful bootstrap. Set `enable_bastion_bootstrap = false` when setup is managed externally.
+
 ## Shared NFS storage
 
-Optional Filestore provides managed NFS storage corresponding to the AWS deployer's EFS option. It is disabled by default because it is a separately billed service. When enabled, it uses the configured VPC, allows NFS clients only from configured subnet CIDRs plus any explicit `filestore_allowed_cidrs`, and enables root squashing. Choose `BASIC_HDD` (at least 1024 GiB) or `BASIC_SSD` (at least 2560 GiB); verify zone availability and pricing before planning. For a service-project instance on Shared VPC, set `filestore_connect_mode = "PRIVATE_SERVICE_ACCESS"` and arrange host-owned private services access first. See the [Shared VPC guide](docs/ccf-shared-vpc.md) for a Cloudera/Google documentation conflict and replacement warnings.
+Filestore provides managed NFS storage corresponding to the AWS deployer's EFS option. It is enabled by default and separately billed; set `enable_filestore = false` to omit it. When enabled, it uses the configured VPC, allows NFS clients only from configured subnet CIDRs plus any explicit `filestore_allowed_cidrs`, and enables root squashing. Choose `BASIC_HDD` (at least 1024 GiB) or `BASIC_SSD` (at least 2560 GiB); verify zone availability and pricing before planning. For a service-project instance on Shared VPC, set `filestore_connect_mode = "PRIVATE_SERVICE_ACCESS"` and arrange host-owned private services access first. See the [Shared VPC guide](docs/ccf-shared-vpc.md) for a Cloudera/Google documentation conflict and replacement warnings.
 
 ## CCF DNS zones and delegation
 
-Set `dns_base_domain` to an owned lowercase parent domain, with or without a trailing dot. By default Terraform creates public and selected-VPC-linked private zones for `<prefix>.<dns_base_domain>.`; `enable_ccf_public_dns` and `enable_ccf_private_dns` independently disable them. Cloud DNS API must be enabled, and Shared VPC attachment requires suitable host-project permissions. `ccf_dns_zones` and `prerequisites_json.ccf_dns` expose zone names, project, DNS name, visibility and authoritative name servers. The existing `dns_zones` input and output remain for additional zones; keys `ccf-public` and `ccf-private` are reserved when their corresponding defaults are enabled.
+Set `ccf_dns_base_domain` to an owned lowercase DNS base domain, with or without a trailing dot. By default Terraform creates public and selected-VPC-linked private zones for `<prefix>.<ccf_dns_base_domain>.`; `enable_ccf_public_dns` and `enable_ccf_private_dns` independently disable them. Cloud DNS API must be enabled, and Shared VPC attachment requires suitable host-project permissions. `ccf_dns_zones` and `prerequisites_json.ccf_dns` expose zone names, project, DNS name, visibility and authoritative name servers. The existing `dns_zones` input and output remain for additional zones; keys `ccf-public` and `ccf-private` are reserved when their corresponding defaults are enabled.
 
-**Upgrade and ownership:** Earlier versions used `ccfgcp.<prefix>.<dns_base_domain>.` for the default zones. This change replaces those zones rather than renaming them in place: review the plan, migrate records and downstream references, and coordinate updates to public NS/DS delegation and private-zone consumers before applying. Zone replacement can cause DNS disruption; non-default records prevent destruction because `force_destroy=false`. Existing zones are not adopted. Inspect existing public/private zones for matching names and domains; disable the relevant default flag if another system already owns that zone. Import or migrate only with an explicit ownership plan. Disabling a flag also destroys its managed zone (and fails if it contains non-default records); changing the prefix or domain can replace zones and invalidate delegation.
-
-Parent delegation now defaults on, using Route 53. Set `parent_dns_zone_name` to the existing public parent DNS name; it must uniquely identify a public zone in the account selected by the credentials. Put both required credentials in your protected, untracked `terraform.tfvars`:
+For example:
 
 ```hcl
-parent_dns_zone_name      = "example.com"
+prefix                     = "cldr-csk"
+ccf_dns_base_domain        = "example.com"
+route53_parent_zone_domain = "example.com"
+```
+
+This creates public and private Cloud DNS zones for `cldr-csk.example.com.` and places an NS delegation for that child in the existing public Route 53 hosted zone `example.com.`. The base domain constructs the child name; the parent zone domain selects where the delegation is written. They may match, but the selected parent may instead be a higher strict ancestor of the child. These example domains must be replaced with domains you control.
+
+Existing configurations can continue to use `dns_base_domain` and `parent_dns_zone_name` as legacy aliases. If both names for the same input are supplied, their values must match (a trailing dot is optional); switching names alone does not change the zone.
+
+**Upgrade and ownership:** Earlier versions used `ccfgcp.<prefix>.<base-domain>.` for the default zones. This change replaces those zones rather than renaming them in place: review the plan, migrate records and downstream references, and coordinate updates to public NS/DS delegation and private-zone consumers before applying. Zone replacement can cause DNS disruption; non-default records prevent destruction because `force_destroy=false`. Existing zones are not adopted. Inspect existing public/private zones for matching names and domains; disable the relevant default flag if another system already owns that zone. Import or migrate only with an explicit ownership plan. Disabling a flag also destroys its managed zone (and fails if it contains non-default records); changing the prefix or domain can replace zones and invalidate delegation.
+
+Parent delegation defaults on, using Route 53. Set `route53_parent_zone_domain` to the existing public parent DNS name; it must uniquely identify a public zone in the account selected by the credentials. Put both required credentials in your protected, untracked `terraform.tfvars`:
+
+```hcl
+route53_parent_zone_domain = "example.com"
 route53_access_key_id     = "<access-key-id>"
 route53_secret_access_key = "<secret-access-key>"
 # route53_session_token   = "<session-token>" # temporary credentials

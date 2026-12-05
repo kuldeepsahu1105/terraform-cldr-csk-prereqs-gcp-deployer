@@ -53,6 +53,10 @@ locals {
     }
     administration = {
       bastion_enabled        = var.enable_bastion
+      bastion                = module.network.bastion
+      ssh_username           = local.bastion_metadata_ssh ? var.bastion_ssh_username : null
+      ssh_private_key_path   = local.bastion_metadata_ssh ? local.bastion_key_path : null
+      ssh_login_command      = local.bastion_ssh_command
       iap_ssh_enabled        = var.enable_iap_ssh
       direct_ingress_enabled = var.enable_admin_ingress
       os_login_enabled       = var.enable_os_login
@@ -95,6 +99,12 @@ locals {
       key_resource_id  = module.identity.service_account_key_name
       private_key_json = module.identity.service_account_key
     }
+    bastion = {
+      name                 = try(module.network.bastion.name, null)
+      username             = local.bastion_metadata_ssh ? var.bastion_ssh_username : null
+      ssh_private_key_path = local.bastion_metadata_ssh ? local.bastion_key_path : null
+      ssh_login_command    = local.bastion_ssh_command
+    }
     hosted_ccf = {
       base_url              = var.ccf_base_url
       domain                = var.ccf_domain
@@ -132,8 +142,8 @@ locals {
   ## Assumptions
 
   - Region: `${var.region}`.
-  - Private subnets are used by default; direct internet administrative ingress is disabled by default.
-  - Cloud NAT is enabled by default so private workloads can reach required external services without public IPs.
+  - GCP subnets do not have an intrinsic public/private classification; public IPs, routes, and firewall rules determine exposure.
+  - Cloud NAT is enabled by default so workloads without public IPs can reach external services.
   - Hosted CCF registration is disabled unless an authenticated, verified endpoint and payload contract are supplied.
   - Downstream CSK/CCF/AWC service sizing and application costs are outside this prerequisite deployer.
   EOT

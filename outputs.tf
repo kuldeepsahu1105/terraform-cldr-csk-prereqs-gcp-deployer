@@ -130,6 +130,16 @@ output "bastion" {
   value       = module.network.bastion
 }
 
+output "bastion_ssh_private_key_file" {
+  description = "Path to the generated or explicitly reused bastion SSH private key, or null when instance-metadata SSH is disabled."
+  value       = local.bastion_metadata_ssh ? local.bastion_key_path : null
+}
+
+output "bastion_ssh_command" {
+  description = "SSH command for a public bastion using instance-metadata SSH, or null otherwise."
+  value       = local.bastion_ssh_command
+}
+
 output "admin_access" {
   description = "Optional bastion and administrative access metadata."
   value = {

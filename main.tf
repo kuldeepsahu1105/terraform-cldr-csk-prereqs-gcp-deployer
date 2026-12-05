@@ -51,14 +51,17 @@ module "network" {
   targeted_ingress_target_tags  = var.targeted_ingress_target_tags
   enable_iap_ssh                = var.enable_iap_ssh
   enable_bastion                = var.enable_bastion
+  enable_bastion_bootstrap      = var.enable_bastion_bootstrap
   bastion_subnet_key            = var.bastion_subnet_key
   bastion_machine_type          = var.bastion_machine_type
   bastion_zone                  = coalesce(var.bastion_zone, "${var.region}-b")
   bastion_assign_public_ip      = var.bastion_assign_public_ip
   enable_os_login               = var.enable_os_login
   bastion_ssh_users             = var.bastion_ssh_users
+  bastion_ssh_username          = var.bastion_ssh_username
+  bastion_ssh_public_key        = local.bastion_public_key
 
-  depends_on = [google_project_service.required, terraform_data.targeted_ingress_configuration]
+  depends_on = [google_project_service.required, terraform_data.targeted_ingress_configuration, terraform_data.network_configuration, local_sensitive_file.bastion_key]
 }
 
 resource "terraform_data" "targeted_ingress_configuration" {
@@ -157,8 +160,14 @@ resource "terraform_data" "ccf_dns_configuration" {
 
   lifecycle {
     precondition {
-      condition     = length(local.ccf_dns_visibilities) == 0 || var.dns_base_domain != null
-      error_message = "Set dns_base_domain when either CCF DNS zone is enabled, or disable both CCF DNS flags."
+      condition = var.route53_parent_zone_domain == "" || var.parent_dns_zone_name == "" ? true : (
+        lower(trimsuffix(var.route53_parent_zone_domain, ".")) == lower(trimsuffix(var.parent_dns_zone_name, "."))
+      )
+      error_message = "route53_parent_zone_domain and its legacy alias parent_dns_zone_name must match when both are set."
+    }
+    precondition {
+      condition     = length(local.ccf_dns_visibilities) == 0 || local.ccf_dns_base_domain != null
+      error_message = "Set ccf_dns_base_domain when either CCF DNS zone is enabled, or disable both CCF DNS flags."
     }
     precondition {
       condition     = local.ccf_dns_name == null ? true : length(local.ccf_dns_name) <= 254
@@ -226,13 +235,22 @@ check "network_mode" {
     condition     = var.create_vpc != (var.existing_network != null)
     error_message = "Set existing_network only when create_vpc is false."
   }
-  assert {
-    condition     = !var.enable_bastion || contains(keys(var.subnets), var.bastion_subnet_key)
-    error_message = "bastion_subnet_key must identify a configured subnet."
-  }
-  assert {
-    condition     = !var.enable_admin_ingress || length(var.admin_source_cidrs) > 0
-    error_message = "admin_source_cidrs must be non-empty when enable_admin_ingress is true."
+}
+
+resource "terraform_data" "network_configuration" {
+  lifecycle {
+    precondition {
+      condition     = !var.enable_admin_ingress || length(var.admin_source_cidrs) > 0
+      error_message = "Set restricted admin_source_cidrs when enable_admin_ingress is true, or disable direct ingress."
+    }
+    precondition {
+      condition     = !var.enable_bastion || contains(keys(var.subnets), var.bastion_subnet_key)
+      error_message = "bastion_subnet_key must identify a configured subnet when the bastion is enabled."
+    }
+    precondition {
+      condition     = !var.enable_bastion || !var.enable_os_login || var.bastion_ssh_private_key_file == null
+      error_message = "bastion_ssh_private_key_file cannot be used with OS Login; select instance-metadata SSH or remove the key override."
+    }
   }
 }
 

@@ -75,6 +75,16 @@ subnets = {
 enable_cloud_nat        = false
 enable_internal_ingress = false
 enable_iap_ssh          = false
+enable_admin_ingress    = false
+enable_bastion          = false
+enable_storage          = false
+dns_zones               = {}
+
+# Example: prefix "cldr-csk" creates cldr-csk.example.com public/private zones
+# and delegates the child in the existing Route 53 zone example.com.
+# Replace both with domains you control; supply AWS credentials securely.
+ccf_dns_base_domain        = "example.com"
+route53_parent_zone_domain = "example.com"
 
 create_service_account        = true
 create_service_account_key    = true

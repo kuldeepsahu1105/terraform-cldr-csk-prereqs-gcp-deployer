@@ -1,7 +1,7 @@
 data "aws_route53_zone" "parent" {
   count = var.create_parent_dns_delegation && var.parent_dns_provider == "route53" ? 1 : 0
 
-  name         = var.parent_dns_zone_name
+  name         = local.route53_parent_zone_domain
   private_zone = false
 }
 

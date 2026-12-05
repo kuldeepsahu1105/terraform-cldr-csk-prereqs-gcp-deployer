@@ -1,12 +1,18 @@
 mock_provider "google" {}
 mock_provider "local" {}
+mock_provider "tls" {}
 
 variables {
   dns_base_domain              = "example.com"
   create_parent_dns_delegation = false
+  enable_bastion               = false
+  enable_admin_ingress         = false
+  enable_storage               = false
+  enable_filestore             = false
+  dns_zones                    = {}
 }
 
-run "safe_defaults" {
+run "legacy_opt_outs" {
   command = apply
 
   variables {
@@ -43,12 +49,12 @@ run "safe_defaults" {
 
   assert {
     condition     = output.bastion == null
-    error_message = "The bastion must be disabled by default."
+    error_message = "Explicitly disabling the bastion must omit it."
   }
 
   assert {
     condition     = output.filestore == null
-    error_message = "Filestore must be disabled by default."
+    error_message = "Explicitly disabling Filestore must omit it."
   }
 
   assert {

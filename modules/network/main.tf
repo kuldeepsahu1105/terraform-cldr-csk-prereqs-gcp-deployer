@@ -233,17 +233,22 @@ resource "google_compute_instance" "bastion" {
   }
 
   network_interface {
-    subnetwork = local.subnet_self_links[var.bastion_subnet_key]
+    subnetwork = try(local.subnet_self_links[var.bastion_subnet_key], null)
     dynamic "access_config" {
       for_each = var.bastion_assign_public_ip ? [1] : []
       content {}
     }
   }
 
-  metadata = {
+  metadata = merge({
     enable-oslogin         = var.enable_os_login ? "TRUE" : "FALSE"
-    block-project-ssh-keys = var.enable_os_login ? "TRUE" : "FALSE"
-  }
+    block-project-ssh-keys = "TRUE"
+    }, var.enable_bastion_bootstrap ? {
+    startup-script   = file("${path.module}/bastion-startup.sh")
+    csk-ccf-dns-sync = file("${path.module}/../../scripts/ccf-dns/sync-records.sh")
+    } : {}, !var.enable_os_login && var.bastion_ssh_public_key != null ? {
+    ssh-keys = "${var.bastion_ssh_username}:${trimspace(var.bastion_ssh_public_key)}"
+  } : {})
 
   service_account {
     email  = google_service_account.bastion[0].email
