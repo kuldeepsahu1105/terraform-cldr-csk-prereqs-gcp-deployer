@@ -133,6 +133,13 @@ resource "google_compute_firewall" "internal" {
   direction     = "INGRESS"
   source_ranges = local.internal_cidrs
 
+  lifecycle {
+    precondition {
+      condition     = alltrue([for cidr in local.internal_cidrs : can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) > 0, false)])
+      error_message = "Internal ingress source ranges must be valid IPv4 CIDRs narrower than /0."
+    }
+  }
+
   allow {
     protocol = "tcp"
   }

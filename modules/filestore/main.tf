@@ -6,6 +6,13 @@ resource "google_filestore_instance" "this" {
   description = "Cloudera CSK/CCF shared NFS storage"
   labels      = var.labels
 
+  lifecycle {
+    precondition {
+      condition     = alltrue([for cidr in var.allowed_cidrs : can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) > 0, false)])
+      error_message = "Filestore NFS client ranges must be valid IPv4 CIDRs narrower than /0."
+    }
+  }
+
   file_shares {
     capacity_gb = var.capacity_gb
     name        = local.share_name

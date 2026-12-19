@@ -110,6 +110,30 @@ run "reject_unrestricted" {
   expect_failures = [var.targeted_ingress_source_cidrs]
 }
 
+run "reject_noncanonical_unrestricted_targeted_ingress" {
+  command = plan
+  variables {
+    targeted_ingress_source_cidrs = ["192.0.2.1/0"]
+  }
+  expect_failures = [var.targeted_ingress_source_cidrs]
+}
+
+run "reject_unrestricted_filestore_clients" {
+  command = plan
+  variables {
+    filestore_allowed_cidrs = ["0.0.0.0/0"]
+  }
+  expect_failures = [var.filestore_allowed_cidrs]
+}
+
+run "reject_noncanonical_unrestricted_filestore_clients" {
+  command = plan
+  variables {
+    filestore_allowed_cidrs = ["192.0.2.1/0"]
+  }
+  expect_failures = [var.filestore_allowed_cidrs]
+}
+
 run "reject_bad_tag" {
   command = plan
   variables {

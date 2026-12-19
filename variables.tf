@@ -490,12 +490,12 @@ variable "filestore_capacity_gb" {
 }
 
 variable "filestore_allowed_cidrs" {
-  description = "Conditional NFS client CIDRs. Leave empty to allow only the configured subnet CIDRs."
+  description = "Conditional restricted IPv4 NFS client CIDRs. Leave empty to allow only the configured subnet CIDRs; /0 ranges are rejected."
   type        = set(string)
   default     = []
   validation {
-    condition     = alltrue([for cidr in var.filestore_allowed_cidrs : can(cidrnetmask(cidr)) && cidr != "0.0.0.0/0"])
-    error_message = "filestore_allowed_cidrs must contain valid IPv4 CIDRs and cannot include 0.0.0.0/0."
+    condition     = alltrue([for cidr in var.filestore_allowed_cidrs : can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) > 0, false)])
+    error_message = "filestore_allowed_cidrs must contain valid IPv4 CIDRs narrower than /0."
   }
 }
 

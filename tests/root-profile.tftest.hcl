@@ -33,6 +33,19 @@ run "reject_unrestricted_ssh" {
   expect_failures = [var.admin_source_cidrs]
 }
 
+run "reject_unrestricted_ipv4_ssh" {
+  command = plan
+
+  variables {
+    project_id                    = "example-csk-project"
+    write_artifacts               = false
+    write_local_credential_bundle = false
+    admin_source_cidrs            = ["0.0.0.0/0"]
+  }
+
+  expect_failures = [var.admin_source_cidrs]
+}
+
 run "reject_invalid_default_dns_domain" {
   command = plan
 

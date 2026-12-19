@@ -553,6 +553,14 @@ run "recommended_no_key_posture" {
 run "existing_network" {
   command = apply
 
+  override_data {
+    target = module.network.data.google_compute_subnetwork.existing["csk"]
+    values = {
+      ip_cidr_range      = "10.40.0.0/20"
+      secondary_ip_range = []
+    }
+  }
+
   variables {
     project_id       = "example-csk-project"
     create_vpc       = false

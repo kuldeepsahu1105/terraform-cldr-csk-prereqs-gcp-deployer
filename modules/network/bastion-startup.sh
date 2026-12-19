@@ -65,7 +65,32 @@ apt-get "${apt_options[@]}" install -y --no-install-recommends google-cloud-cli 
 
 systemctl enable --now docker
 python3 -m venv /opt/csk-venv
-/opt/csk-venv/bin/pip install 'ansible-core==2.17.8' netaddr
+/opt/csk-venv/bin/pip install --isolated --force-reinstall --require-hashes --only-binary=:all: -r /dev/stdin <<'EOF'
+ansible-core==2.17.8 \
+  --hash=sha256:1c7883566acea9e70fd07af76f1fcc6e3eb674a7b77064a18466fdab7c9ae553
+cffi==2.1.1 \
+  --hash=sha256:34e261f78cb6ceaaa36f42f2613f4380d94d9c759a9c73c769ee6e0247364632 \
+  --hash=sha256:3311ed60d36f83378794e1009ac6258bafbf81f7888b4caa7b35a521e3f95813
+cryptography==51.0.1 \
+  --hash=sha256:aed7bd2c5880af4e8dca50e56433c2f796a024fd6320f6eec904e228fccecae9 \
+  --hash=sha256:51cc4746ce08b4c6eb6d923e2951e020f4caf4f42a9859a9e24a6fa9ca448536
+jinja2==3.1.6 \
+  --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
+markupsafe==3.0.4 \
+  --hash=sha256:6da83a088f8ef93b2d483a8232a4dbf4d69d3d8496b568a03c56becac43e1808 \
+  --hash=sha256:849dd2bb0e5e4ab2b71c7191726a4a8d5aa8a610daa584728cbee0b710ddc4ef
+netaddr==1.3.0 \
+  --hash=sha256:c2c6a8ebe5554ce33b7d5b3a306b71bbb373e000bbbf2350dd5213cc56e3dbbe
+packaging==26.4 \
+  --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+pycparser==3.12 \
+  --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
+pyyaml==6.0.5 \
+  --hash=sha256:de71486f7196b2a0300b1df9688baefd98f4795ef18d9b67d0b284a62bec6fae \
+  --hash=sha256:0d383bcd79d1279fb7930ba3067be8c8456636d2e0c58da5f80e9207f35046a5
+resolvelib==1.0.1 \
+  --hash=sha256:d2da45d1a8dfee81bdd591647783e340ef3bcb104b54c383f70d422ef5cc7dbf
+EOF
 install -d -m 0755 /usr/share/ansible/collections
 /opt/csk-venv/bin/ansible-galaxy collection install -p /usr/share/ansible/collections \
   ansible.posix:2.2.2 ansible.utils:6.1.1 ansible.netcommon:8.8.0 \

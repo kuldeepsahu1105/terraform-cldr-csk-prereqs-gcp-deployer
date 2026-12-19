@@ -21,6 +21,8 @@ Notable changes to this project are recorded here.
 
 ### Security and operations
 
+- Rejected unrestricted `/0` ingress and NFS export CIDRs, including subnet-derived and non-canonical ranges; egress is unchanged.
+- Pinned bastion Python dependencies and verify wheel hashes for Debian 12 amd64 and arm64; see the [security audit notes](docs/README-full-reference.md#security-audit-notes).
 - Kept host-project, billing-account, and folder IAM grants outside the deployer; document them for their respective administrators rather than applying broad roles automatically.
 - Documented that the current CCF Google credential flow expects the raw service-account JSON key, while the Terraform credential bundle is a wrapper.
 - Documented the mismatch between the supplied Cloudera Filestore PSC requirement and Google's Basic-tier connectivity support; the implementation uses Basic with Private Services Access for Shared VPC.
