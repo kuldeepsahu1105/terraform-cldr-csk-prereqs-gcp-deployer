@@ -31,6 +31,7 @@ locals {
     length(var.workload_identity_principals) > 0 || nonsensitive(var.ccf_gcp_workload_identity != null) ? ["iamcredentials.googleapis.com"] : [],
     var.enable_bastion && var.enable_iap_ssh ? ["iap.googleapis.com"] : [],
     length(var.dns_zones) > 0 || var.enable_ccf_public_dns || var.enable_ccf_private_dns ? ["dns.googleapis.com"] : [],
+    var.enable_ccf_managed_certificate ? ["certificatemanager.googleapis.com"] : [],
     var.enable_storage ? ["storage.googleapis.com"] : [],
     var.enable_filestore ? ["file.googleapis.com", "servicenetworking.googleapis.com"] : []
   )))
@@ -43,6 +44,7 @@ locals {
   ccf_dns_base_domain        = var.ccf_dns_base_domain != null ? var.ccf_dns_base_domain : var.dns_base_domain
   route53_parent_zone_domain = var.route53_parent_zone_domain != "" ? var.route53_parent_zone_domain : var.parent_dns_zone_name
   ccf_dns_name               = local.ccf_dns_base_domain == null ? null : "${var.prefix}.${trimsuffix(local.ccf_dns_base_domain, ".")}."
+  ccf_certificate_domain     = local.ccf_dns_name == null ? null : trimsuffix(local.ccf_dns_name, ".")
   ccf_dns_visibilities = {
     for visibility, enabled in {
       public  = var.enable_ccf_public_dns

@@ -598,6 +598,26 @@ variable "enable_ccf_private_dns" {
   default     = true
 }
 
+variable "enable_ccf_managed_certificate" {
+  description = "Create a DNS authorization for an optional global Google load-balancer certificate. Publish its CNAME before setting ccf_certificate_dns_ready."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_ccf_managed_certificate || var.enable_ccf_public_dns
+    error_message = "enable_ccf_managed_certificate requires enable_ccf_public_dns."
+  }
+}
+
+variable "ccf_certificate_dns_ready" {
+  description = "After publishing and verifying the authorization CNAME, opt in to requesting the global apex and wildcard certificate."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.ccf_certificate_dns_ready || var.enable_ccf_managed_certificate
+    error_message = "ccf_certificate_dns_ready requires enable_ccf_managed_certificate."
+  }
+}
+
 variable "ccf_dns_base_domain" {
   description = "Owned DNS base used to form the CCF child zone <prefix>.<ccf_dns_base_domain>; required when either CCF zone is enabled."
   type        = string

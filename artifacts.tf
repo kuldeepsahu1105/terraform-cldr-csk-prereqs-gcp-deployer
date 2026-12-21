@@ -1,5 +1,5 @@
 locals {
-  prerequisites = {
+  prerequisites = merge({
     schema_version = 1
     cloud_provider = "gcp"
     generated_by   = "terraform-cldr-csk-prereqs-gcp-deployer"
@@ -66,9 +66,18 @@ locals {
       mode                 = var.enable_hosted_ccf_registration ? var.ccf_registration_mode : "disabled"
       credential_name      = var.enable_hosted_ccf_registration ? var.ccf_cloud_credential_name : null
     }
-  }
+    }, var.enable_ccf_managed_certificate ? {
+    ccf_managed_certificate = local.ccf_managed_certificate
+  } : {})
 
   prerequisites_json = jsonencode(local.prerequisites)
+
+  ccf_managed_certificate = var.enable_ccf_managed_certificate ? {
+    certificate_id   = var.ccf_certificate_dns_ready ? google_certificate_manager_certificate.ccf[0].id : null
+    domains          = local.ccf_certificate_domain == null ? [] : [local.ccf_certificate_domain, "*.${local.ccf_certificate_domain}"]
+    authorization_id = google_certificate_manager_dns_authorization.ccf[0].id
+    dns_record       = one(google_certificate_manager_dns_authorization.ccf[0].dns_resource_record)
+  } : null
 
   credential_bundle_filename = coalesce(var.credential_bundle_filename, "${var.prefix}-gcp-credentials.json")
   credential_role_assignments = [

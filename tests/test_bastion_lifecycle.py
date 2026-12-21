@@ -124,6 +124,61 @@ run "release_plan" {
 }
 """
 
+CERTIFICATE_TEST = GOOGLE_MOCK + """
+mock_provider "local" {}
+mock_provider "tls" {}
+variables {
+  project_id                    = "example-csk-project"
+  ccf_dns_base_domain           = "example.com"
+  create_parent_dns_delegation  = false
+  write_artifacts               = false
+  write_local_credential_bundle = false
+  create_service_account_key    = false
+  enable_admin_ingress          = false
+  enable_storage                = false
+  enable_filestore              = false
+}
+run "fresh" { command = apply }
+run "authorization_plan" {
+  command = plan
+  variables { enable_ccf_managed_certificate = true }
+}
+run "authorization" {
+  command = apply
+  variables { enable_ccf_managed_certificate = true }
+}
+run "authorization_rerun" {
+  command = plan
+  variables { enable_ccf_managed_certificate = true }
+}
+run "enable_plan" {
+  command = plan
+  variables {
+    enable_ccf_managed_certificate = true
+    ccf_certificate_dns_ready = true
+  }
+}
+run "enable" {
+  command = apply
+  variables {
+    enable_ccf_managed_certificate = true
+    ccf_certificate_dns_ready = true
+  }
+}
+run "rerun" {
+  command = plan
+  variables {
+    enable_ccf_managed_certificate = true
+    ccf_certificate_dns_ready = true
+  }
+}
+run "revoke_certificate_plan" {
+  command = plan
+  variables { enable_ccf_managed_certificate = true }
+}
+run "disable_plan" { command = plan }
+"""
+
 DESTROY_TEST = GOOGLE_MOCK + """
 mock_provider "local" {}
 mock_provider "tls" {}
@@ -163,6 +218,53 @@ run "completed_plan" {
 
 
 class BastionLifecycleTest(unittest.TestCase):
+    def test_certificate_enable_rerun_and_removal_preserve_bastion_and_dns(self):
+        with tempfile.TemporaryDirectory(prefix=".bastion-lifecycle-", dir=ROOT) as directory:
+            pathlib.Path(directory, "safety.tftest.hcl").write_text(CERTIFICATE_TEST)
+            result = subprocess.run(
+                ["terraform", "test", "-json", "-verbose", "-test-directory=" + pathlib.Path(directory).name],
+                cwd=ROOT, text=True, capture_output=True, check=False,
+            )
+            events = [json.loads(line) for line in result.stdout.splitlines()]
+            runs = {
+                event["test_run"]["run"]: event["test_run"]["status"]
+                for event in events
+                if event["type"] == "test_run" and event["test_run"]["progress"] == "complete"
+            }
+            self.assertEqual(runs, {
+                "fresh": "pass", "authorization_plan": "pass", "authorization": "pass",
+                "authorization_rerun": "pass", "enable_plan": "pass", "enable": "pass",
+                "rerun": "pass", "revoke_certificate_plan": "pass", "disable_plan": "pass",
+            })
+            assert_mock_teardown_or_success(self, result, events)
+            plans = {
+                event["@testrun"]: {
+                    resource["address"]: resource["change"]
+                    for resource in event["test_plan"]["resource_changes"]
+                }
+                for event in events if event["type"] == "test_plan"
+            }
+            resources = [
+                "google_certificate_manager_certificate.ccf[0]",
+                "google_certificate_manager_dns_authorization.ccf[0]",
+            ]
+            for run in ("authorization_plan", "authorization_rerun", "enable_plan", "rerun",
+                        "revoke_certificate_plan", "disable_plan"):
+                self.assertEqual(plans[run]["module.network.google_compute_instance.bastion[0]"]["actions"], ["no-op"])
+                for address, change in plans[run].items():
+                    if "google_dns_" in address:
+                        self.assertEqual(change["actions"], ["no-op"], address)
+            self.assertEqual(plans["authorization_plan"][resources[1]]["actions"], ["create"])
+            self.assertNotIn(resources[0], plans["authorization_plan"])
+            self.assertEqual(plans["authorization_rerun"][resources[1]]["actions"], ["no-op"])
+            self.assertEqual(plans["enable_plan"][resources[0]]["actions"], ["create"])
+            self.assertEqual(plans["enable_plan"][resources[1]]["actions"], ["no-op"])
+            self.assertEqual(plans["revoke_certificate_plan"][resources[0]]["actions"], ["delete"])
+            self.assertEqual(plans["revoke_certificate_plan"][resources[1]]["actions"], ["no-op"])
+            for address in resources:
+                self.assertEqual(plans["rerun"][address]["actions"], ["no-op"])
+                self.assertEqual(plans["disable_plan"][address]["actions"], ["delete"])
+
     def test_explicit_destroy_override_and_resume(self):
         with tempfile.TemporaryDirectory(prefix="gcp-mock-destroy-") as directory:
             root = pathlib.Path(directory) / "workspace"

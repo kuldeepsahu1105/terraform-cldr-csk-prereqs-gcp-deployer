@@ -181,6 +181,10 @@ resource "terraform_data" "ccf_dns_configuration" {
       condition     = alltrue([for visibility in keys(local.ccf_dns_visibilities) : !contains(keys(var.dns_zones), "ccf-${visibility}")])
       error_message = "Additional dns_zones keys ccf-public and ccf-private are reserved while their corresponding CCF zones are enabled."
     }
+    precondition {
+      condition     = !var.enable_ccf_managed_certificate || (local.ccf_certificate_domain != null && try(length(local.ccf_certificate_domain) <= 218, false))
+      error_message = "The CCF apex must be at most 218 characters for its wildcard to fit the 220-character per-project DNS authorization limit."
+    }
   }
 }
 
@@ -201,6 +205,33 @@ module "ccf_dns" {
   parent_project_id  = null
 
   depends_on = [google_project_service.required, terraform_data.ccf_dns_configuration]
+}
+
+resource "google_certificate_manager_dns_authorization" "ccf" {
+  count = var.enable_ccf_managed_certificate ? 1 : 0
+
+  project  = var.project_id
+  location = "global"
+  name     = "${var.prefix}-ccf-dns-auth"
+  domain   = local.ccf_certificate_domain
+  type     = "PER_PROJECT_RECORD"
+  labels   = local.common_labels
+
+  depends_on = [google_project_service.required, terraform_data.ccf_dns_configuration]
+}
+
+resource "google_certificate_manager_certificate" "ccf" {
+  count = var.enable_ccf_managed_certificate && var.ccf_certificate_dns_ready ? 1 : 0
+
+  project  = var.project_id
+  location = "global"
+  name     = "${var.prefix}-ccf-cert"
+  scope    = "DEFAULT"
+  labels   = local.common_labels
+  managed {
+    domains            = local.ccf_certificate_domain == null ? [] : [local.ccf_certificate_domain, "*.${local.ccf_certificate_domain}"]
+    dns_authorizations = [google_certificate_manager_dns_authorization.ccf[0].id]
+  }
 }
 
 module "hosted_ccf_registration" {

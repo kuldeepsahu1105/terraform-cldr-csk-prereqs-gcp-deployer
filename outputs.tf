@@ -125,6 +125,11 @@ output "ccf_dns_zones" {
   }
 }
 
+output "ccf_managed_certificate" {
+  description = "Optional global Google load-balancer certificate ID and DNS authorization record; issuance is asynchronous."
+  value       = local.ccf_managed_certificate
+}
+
 output "bastion" {
   description = "Optional bastion connection metadata."
   value       = module.network.bastion

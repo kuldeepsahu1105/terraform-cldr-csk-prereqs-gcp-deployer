@@ -209,6 +209,11 @@ ccf_dns_base_domain    = null
 enable_ccf_public_dns  = true
 enable_ccf_private_dns = true
 
+### Optional Google load-balancer certificate; publish and verify its CNAME
+### after the first apply before setting ccf_certificate_dns_ready = true.
+# enable_ccf_managed_certificate = false
+# ccf_certificate_dns_ready      = false
+
 ### Parent delegation defaults to Route 53. This is the DNS domain of an
 ### EXISTING public hosted zone, not its hosted-zone ID. For the example above:
 ### route53_parent_zone_domain = "example.com" writes an NS delegation for
