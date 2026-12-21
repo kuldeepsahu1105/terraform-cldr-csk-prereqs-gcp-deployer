@@ -55,6 +55,22 @@ run "disable" {
     enable_targeted_ingress = false
   }
 }
+run "disable_apply" {
+  command = apply
+  variables {
+    test_allow_legacy_open   = false
+    enable_admin_ingress    = false
+    enable_targeted_ingress = false
+  }
+}
+run "rerun" {
+  command = plan
+  variables {
+    test_allow_legacy_open   = false
+    enable_admin_ingress    = false
+    enable_targeted_ingress = false
+  }
+}
 """
 
 
@@ -118,7 +134,7 @@ class IngressRemediationTest(unittest.TestCase):
                 for event in events
                 if event["type"] == "test_run" and event["test_run"]["progress"] == "complete"
             }
-            self.assertEqual(runs, {"legacy": "pass", "disable": "pass"})
+            self.assertEqual(runs, {"legacy": "pass", "disable": "pass", "disable_apply": "pass", "rerun": "pass"})
             assert_mock_teardown_or_success(self, result, events)
             plan = next(
                 e["test_plan"] for e in events
@@ -139,6 +155,19 @@ class IngressRemediationTest(unittest.TestCase):
             after = filestore["after"]["file_shares"][0]["nfs_export_options"][0]["ip_ranges"]
             self.assertIn("0.0.0.0/0", before)
             self.assertNotIn("0.0.0.0/0", after)
+            rerun = next(
+                e["test_plan"] for e in events
+                if e["type"] == "test_plan" and e["@testrun"] == "rerun"
+            )
+            changes = {resource["address"]: resource["change"] for resource in rerun["resource_changes"]}
+            self.assertEqual(changes["module.network.google_compute_instance.bastion[0]"]["actions"], ["no-op"])
+            self.assertEqual(changes["module.filestore[0].google_filestore_instance.this"]["actions"], ["no-op"])
+            for address in (
+                "module.network.google_compute_firewall.admin[0]",
+                "module.network.google_compute_firewall.targeted_ingress[0]",
+                "module.network.google_compute_firewall.bastion_targeted_ingress[0]",
+            ):
+                self.assertNotIn(address, changes)
 
 
 if __name__ == "__main__":
