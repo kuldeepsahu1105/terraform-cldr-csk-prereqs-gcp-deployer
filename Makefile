@@ -1,8 +1,8 @@
 SHELL := /usr/bin/env bash
 
-.PHONY: init fmt fmt-check validate dashboard-test test safety plan apply docs clean
+.PHONY: init fmt fmt-check validate dashboard-test test test-cost-report cost-report safety plan apply docs clean
 
-export PREFIX WORKSPACE YAML_CONFIG PLAN_FILE TF
+export PREFIX WORKSPACE YAML_CONFIG PLAN_FILE TF INVENTORY PRICES COST_CONFIG BILLING COST_REPORT_OUTPUT
 
 init:
 	terraform init -backend=false
@@ -18,6 +18,16 @@ validate: init fmt-check
 
 dashboard-test:
 	python3 dashboards/grafana/validate.py
+
+test-cost-report:
+	python3 tests/test_cost_report.py
+
+cost-report:
+	@[[ "$${PREFIX:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$$ ]] || { echo "A safe PREFIX is required" >&2; exit 1; }; \
+	args=(--inventory "$${INVENTORY:?INVENTORY is required}" --config "$${COST_CONFIG:?COST_CONFIG is required}" --output "$${COST_REPORT_OUTPUT:-generated/$${PREFIX}-cost-report-v1}"); \
+	if [[ -n "$${PRICES:-}" ]]; then args+=(--prices "$$PRICES"); fi; \
+	if [[ -n "$${BILLING:-}" ]]; then args+=(--billing "$$BILLING"); fi; \
+	python3 scripts/cost_report.py "$${args[@]}"
 
 test: init dashboard-test
 	terraform test

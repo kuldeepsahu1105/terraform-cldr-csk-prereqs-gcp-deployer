@@ -3,7 +3,7 @@
 
 import argparse
 import csv
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, getcontext
 import hashlib
 import io
@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+from zoneinfo import ZoneInfo
 
 getcontext().prec = 200
 
@@ -104,7 +105,7 @@ def resources(document):
     require(isinstance(values, dict), "Terraform values missing")
     root = values.get("root_module")
     require(isinstance(root, dict), "Terraform root_module missing")
-    result, addresses = [], set()
+    result, addresses, identities = [], set(), set()
 
     def walk(module):
         require(isinstance(module, dict), "invalid Terraform module")
@@ -122,6 +123,11 @@ def resources(document):
             text(address, "resource address")
             require(address not in addresses and isinstance(values, dict), "invalid or duplicate resource")
             addresses.add(address)
+            identity = values.get("id")
+            require(identity is None or isinstance(identity, str), f"{address}: invalid resource ID")
+            if identity:
+                require((kind, identity) not in identities, f"{address}: duplicate resource ID")
+                identities.add((kind, identity))
             # Do not export arbitrary Terraform values: they may contain credentials.
             result.append({"address": address, "type": kind, "values": values})
         for child in children:
@@ -130,6 +136,33 @@ def resources(document):
     walk(root)
     require(result, "no managed Google resources in inventory")
     return result, "planned" if planned else "deployed"
+
+
+def resource_summary(item):
+    values, kind = item["values"], item["type"]
+
+    def scalar(value):
+        return value if isinstance(value, (str, int)) and not isinstance(value, bool) else None
+
+    summary = {"address": item["address"], "type": kind, "id": scalar(values.get("id")),
+               "project": scalar(values.get("project")),
+               "location": scalar(values.get("zone") or values.get("region") or values.get("location"))}
+    if kind == "google_compute_instance":
+        disks = values.get("boot_disk")
+        params = (disks[0].get("initialize_params") if isinstance(disks, list) and len(disks) == 1
+                  and isinstance(disks[0], dict) else None)
+        params = params[0] if isinstance(params, list) and len(params) == 1 and isinstance(params[0], dict) else {}
+        summary.update(machine_type=scalar(values.get("machine_type")),
+                       boot_disk_size_gib=scalar(params.get("size")), boot_disk_type=scalar(params.get("type")))
+    elif kind == "google_filestore_instance":
+        shares = values.get("file_shares")
+        share = shares[0] if isinstance(shares, list) and len(shares) == 1 and isinstance(shares[0], dict) else {}
+        summary.update(tier=scalar(values.get("tier")), capacity_gib=scalar(share.get("capacity_gb")))
+    elif kind == "google_compute_address":
+        summary.update(address_type=scalar(values.get("address_type")), network_tier=scalar(values.get("network_tier")))
+    elif kind == "google_storage_bucket":
+        summary.update(storage_class=scalar(values.get("storage_class")))
+    return summary
 
 
 def catalog(document, currency):
@@ -149,8 +182,21 @@ def catalog(document, currency):
         require(re.fullmatch(r"services/[A-Za-z0-9-]+", parent) and parent not in parents,
                 "invalid or duplicate catalog service")
         parents.add(parent)
-        require(service.get("request") == {"currencyCode": currency},
-                "catalog requires an unfiltered latest-price request in the report currency")
+        request = service.get("request")
+        require(isinstance(request, dict) and request.get("currencyCode") == currency,
+                "catalog request currency mismatch")
+        require(set(request) in ({"currencyCode"}, {"currencyCode", "startTime", "endTime"}),
+                "catalog requires an unfiltered latest or historical request")
+        coverage = None
+        if "startTime" in request:
+            coverage = period({"start": request["startTime"], "end": request["endTime"]})
+            require(coverage[1] <= collected, "historical catalog interval ends after collection")
+            pacific = ZoneInfo("America/Los_Angeles")
+            first = coverage[0][0].astimezone(pacific)
+            final_instant = coverage[1][0] if coverage[1][1] else coverage[1][0] - timedelta(microseconds=1)
+            last = final_instant.astimezone(pacific)
+            require((first.year, first.month) == (last.year, last.month),
+                    "historical catalog interval must be within one Pacific calendar month")
         pages = service.get("pages")
         require(isinstance(pages, list) and pages, "catalog pages required")
         expected, seen_tokens = "", set()
@@ -166,7 +212,7 @@ def catalog(document, currency):
                 name = sku.get("name")
                 require(isinstance(name, str) and name == f"{parent}/skus/{sku.get('skuId')}"
                         and name not in result, "invalid or duplicate catalog SKU")
-                result[name] = sku
+                result[name] = {"sku": sku, "coverage": coverage}
             expected = response.get("nextPageToken") or ""
             require(isinstance(expected, str) and (index == len(pages) - 1 or expected),
                     "unexpected final catalog page")
@@ -174,7 +220,7 @@ def catalog(document, currency):
     return result, collected
 
 
-def price(binding, skus, currency, collected):
+def price(binding, skus, currency, collected, estimate_period):
     sku_name = text(binding.get("sku"), "SKU")
     unit = text(binding.get("unit"), "usage unit")
     region = text(binding.get("region"), "SKU region")
@@ -182,9 +228,10 @@ def price(binding, skus, currency, collected):
     require(as_of <= now(), "price snapshot time is in the future")
     if collected is not None:
         require(as_of == collected, "price as_of must match catalog collection time")
-    sku = skus.get(sku_name)
-    if sku is None:
+    entry = skus.get(sku_name)
+    if entry is None:
         return None, "SKU not found in the supplied catalog."
+    sku, coverage = entry["sku"], entry["coverage"]
     require(sku.get("serviceProviderName") == "Google", f"{sku_name}: not a Google SKU")
     category = sku.get("category")
     require(isinstance(category, dict) and category == binding.get("category"),
@@ -198,7 +245,16 @@ def price(binding, skus, currency, collected):
     require(isinstance(infos, list) and all(isinstance(info, dict) for info in infos),
             f"{sku_name}: pricingInfo missing")
     candidates = [(timestamp(info.get("effectiveTime")), info) for info in infos]
-    candidates = [(date, info) for date, info in candidates if date <= as_of]
+    selection = as_of
+    if coverage is not None:
+        require(coverage[0] <= estimate_period[0] and coverage[1] >= estimate_period[1],
+                f"{sku_name}: historical request does not cover estimate period")
+        require(all(coverage[0] <= date < coverage[1] for date, _ in candidates),
+                f"{sku_name}: pricing timeline is outside requested coverage")
+        if any(estimate_period[0] < date < estimate_period[1] for date, _ in candidates):
+            return None, "Observed price changes during the estimate period."
+        selection = estimate_period[0]
+    candidates = [(date, info) for date, info in candidates if date <= selection]
     if not candidates:
         return None, "No price effective at the declared snapshot time."
     latest = max(date for date, _ in candidates)
@@ -211,18 +267,90 @@ def price(binding, skus, currency, collected):
     tiers = expression.get("tieredRates")
     require(isinstance(tiers, list) and tiers and all(isinstance(tier, dict) for tier in tiers),
             f"{sku_name}: missing price tiers")
-    if len(tiers) != 1 or number(tiers[0].get("startUsageAmount", 0), "tier start") != 0:
-        return None, "Tiered pricing requires aggregation/usage evidence and is not modeled."
-    money = tiers[0].get("unitPrice")
-    require(isinstance(money, dict) and money.get("currencyCode") == currency, f"{sku_name}: currency mismatch")
-    units = number(money.get("units", "0"), "price units")
-    nanos = number(money.get("nanos", 0), "price nanos")
-    require(units == units.to_integral_value() and nanos == nanos.to_integral_value() and nanos < 1000000000,
-            f"{sku_name}: invalid Money")
-    rate = units + nanos / Decimal(1000000000)
-    return {"sku": sku_name, "description": text(sku.get("description"), "SKU description"),
-            "category": category, "region": region, "unit": unit, "rate": str(rate),
-            "effective_time": info["effectiveTime"], "as_of": binding["as_of"]}, None
+    starts = [number(tier.get("startUsageAmount", 0), "tier start") for tier in tiers]
+    require(starts[0] == 0 and all(a < b for a, b in zip(starts, starts[1:])),
+            f"{sku_name}: invalid or unordered price tiers")
+    rates = []
+    for tier in tiers:
+        money = tier.get("unitPrice")
+        require(isinstance(money, dict) and money.get("currencyCode") == currency, f"{sku_name}: currency mismatch")
+        units = number(money.get("units", "0"), "price units")
+        nanos = number(money.get("nanos", 0), "price nanos")
+        require(units == units.to_integral_value() and nanos == nanos.to_integral_value() and nanos < 1000000000,
+                f"{sku_name}: invalid Money")
+        rates.append(units + nanos / Decimal(1000000000))
+    rate = rates[0]
+    result = {"sku": sku_name, "description": text(sku.get("description"), "SKU description"),
+              "category": category, "region": region, "unit": unit, "rate": str(rate),
+              "effective_time": info["effectiveTime"], "as_of": binding["as_of"],
+              "coverage": "historical" if coverage is not None else "latest_snapshot"}
+    if len(tiers) == 1:
+        return result, None
+    aggregation = info.get("aggregationInfo")
+    result["first_tier_limit"] = str(starts[1])
+    result["aggregation"] = aggregation
+    if not (isinstance(aggregation, dict) and aggregation.get("aggregationLevel") in ("ACCOUNT", "PROJECT")
+            and aggregation.get("aggregationInterval") in ("DAILY", "MONTHLY")
+            and isinstance(aggregation.get("aggregationCount"), int)
+            and not isinstance(aggregation.get("aggregationCount"), bool)
+            and aggregation["aggregationCount"] > 0):
+        return result, "Tier aggregation scope or interval is unavailable."
+    if ("tier_scope_usage" not in binding or "tier_scope_period" not in binding
+            or binding.get("tier_scope_complete") is not True):
+        return result, "Tier-scope usage and period are required for first-tier pricing."
+    scope_usage = number(binding["tier_scope_usage"], "tier-scope usage")
+    scope_period = period(binding["tier_scope_period"])
+    require(scope_period[0] <= estimate_period[0] and scope_period[1] >= estimate_period[1],
+            "tier-scope period must include the estimate period")
+    result["tier_scope_usage"] = str(scope_usage)
+    result["tier_scope_period"] = binding["tier_scope_period"]
+    if scope_usage > starts[1]:
+        return result, "Tier-scope usage exceeds the first-tier limit."
+    return result, None
+
+
+def inventory_quantity(item, dimension, binding, config, items):
+    source = binding.get("quantity_from")
+    require(source in ("inventory_capacity", "continuous_public_ipv4"), "unsupported quantity_from")
+    require("quantity" not in binding, "quantity and quantity_from are mutually exclusive")
+    start, end = period(config["period"])
+    elapsed = end[0] - start[0]
+    nanos = ((elapsed.days * 86400 + elapsed.seconds) * 1000000000 + end[1] - start[1])
+    hours = Decimal(nanos) / Decimal(3600000000000)
+    values, kind = item["values"], item["type"]
+    if source == "continuous_public_ipv4":
+        require(kind == "google_compute_instance" and dimension == "public_ipv4" and binding.get("unit") == "h",
+                "continuous_public_ipv4 requires a VM public IPv4 hourly SKU")
+        interfaces = values.get("network_interface")
+        if not (isinstance(interfaces, list) and len(interfaces) == 1 and isinstance(interfaces[0], dict)
+                and isinstance(interfaces[0].get("access_config"), list)
+                and len(interfaces[0]["access_config"]) == 1
+                and isinstance(interfaces[0]["access_config"][0], dict)):
+            return None, "Exactly one configured public IPv4 access configuration is not known."
+        return hours, None
+    require(binding.get("unit") == "GiBy.mo", "inventory_capacity requires a GiBy.mo SKU")
+    require((kind, dimension) in (("google_compute_instance", "boot_disk"),
+                                  ("google_filestore_instance", "capacity")),
+            "inventory_capacity supports only boot disks and Filestore capacity")
+    monthly_hours = number(config.get("monthly_hours"), "monthly_hours")
+    require(monthly_hours > 0, "monthly_hours must be positive")
+    if kind == "google_compute_instance":
+        if any(other["type"] == "google_compute_disk" for other in items):
+            return None, "Standalone disks in inventory prevent proving boot-disk uniqueness."
+        disks = values.get("boot_disk")
+        params = (disks[0].get("initialize_params") if isinstance(disks, list) and len(disks) == 1
+                  and isinstance(disks[0], dict) else None)
+        capacity = (params[0].get("size") if isinstance(params, list) and len(params) == 1
+                    and isinstance(params[0], dict) else None)
+    else:
+        shares = values.get("file_shares")
+        capacity = (shares[0].get("capacity_gb") if isinstance(shares, list) and len(shares) == 1
+                    and isinstance(shares[0], dict) else None)
+    if capacity is None:
+        return None, "Provisioned capacity is unknown in inventory."
+    capacity = number(capacity, "provisioned capacity")
+    require(capacity > 0, "provisioned capacity must be positive")
+    return capacity * hours / monthly_hours, None
 
 
 def actuals(document, config, addresses):
@@ -230,14 +358,19 @@ def actuals(document, config, addresses):
         return {"status": "unavailable", "reason": "No billing export supplied.", "subtotal": None}
     require(isinstance(document, dict) and document.get("schema_version") == 1
             and document.get("source") == "bigquery-billing-export", "unsupported billing envelope")
-    start, end = period(document.get("period"))
-    require((start, end) == period(config.get("period")), "billing and estimate periods differ")
     collected = timestamp(document.get("collected_at"))
-    require(end <= collected <= now(), "invalid billing collection time")
+    require(collected <= now(), "billing collection is in the future")
+    if document.get("status") == "unavailable":
+        return {"status": "unavailable", "reason": text(document.get("reason"), "unavailable reason"),
+                "source": document["source"], "collected_at": document["collected_at"], "subtotal": None}
+    require(document.get("status") in (None, "observed"), "unsupported billing status")
+    start, end = period(document.get("period"))
+    require(end <= collected, "billing period ends after collection")
     project = text(config.get("project_id"), "project ID")
     account = text(document.get("billing_account_id"), "billing account ID")
-    require(document.get("project_id") == project and document.get("currency") == config["currency"],
-            "billing scope or currency mismatch")
+    currency = document.get("currency")
+    require(document.get("project_id") == project and isinstance(currency, str)
+            and re.fullmatch(r"[A-Z]{3}", currency), "billing project or currency invalid")
     require(document.get("complete") is True, "billing export must declare an unfiltered complete query")
     mappings = config.get("billing_resource_ids", {})
     require(isinstance(mappings, dict), "billing_resource_ids must be an object")
@@ -256,7 +389,7 @@ def actuals(document, config, addresses):
     for row in rows:
         require(isinstance(row, dict) and isinstance(row.get("project"), dict)
                 and row["project"].get("id") == project and row.get("billing_account_id") == account
-                and row.get("currency") == config["currency"], "billing row scope or currency mismatch")
+                and row.get("currency") == currency, "billing row scope or currency mismatch")
         row_start, row_end = timestamp(row.get("usage_start_time")), timestamp(row.get("usage_end_time"))
         require(start <= row_start < row_end <= end, "billing row outside or crossing the requested period")
         text(row.get("cost_type"), "billing cost_type")
@@ -277,7 +410,7 @@ def actuals(document, config, addresses):
             unmatched += cost + credit
     return {"status": "observed", "scope": {"project_id": project, "billing_account_id": account},
             "period": document["period"], "collected_at": document["collected_at"],
-            "currency": config["currency"], "gross": str(gross), "credits": str(credits),
+            "currency": currency, "gross": str(gross), "credits": str(credits),
             "subtotal": str(gross + credits), "matched": {key: str(value) for key, value in matched.items()},
             "unmatched": str(unmatched),
             "reason": "Project-scoped export, not a finalized invoice; resource mappings are operator assertions."}
@@ -288,7 +421,7 @@ def generate(inventory, prices, config, billing, hashes):
     text(config.get("project_id"), "project ID")
     currency = config.get("currency")
     require(isinstance(currency, str) and re.fullmatch(r"[A-Z]{3}", currency), "invalid currency")
-    period(config.get("period"))
+    estimate_period = period(config.get("period"))
     items, inventory_kind = resources(inventory)
     skus, collected = catalog(prices, currency)
     bindings = config.get("bindings", {})
@@ -311,30 +444,70 @@ def generate(inventory, prices, config, billing, hashes):
                     "reason": "No operator-supplied usage and SKU binding."}
             if binding is not None:
                 require(isinstance(binding, dict), f"{address}: invalid binding")
+                require(set(binding) <= {"sku", "unit", "quantity", "quantity_from", "region", "category",
+                                         "as_of", "assumption", "tier_scope_usage", "tier_scope_period",
+                                         "tier_scope_complete"}, f"{address}: unknown binding fields")
                 if dimension == "unused_ipv4":
                     require(inventory_kind == "deployed" and item["values"].get("users") == [],
                             f"{address}: unused IPv4 requires deployed state with known empty users; "
                             "attached addresses belong to VM")
-                quantity = number(binding.get("quantity"), "usage quantity")
                 assumption = text(binding.get("assumption"), "usage assumption")
                 unit = text(binding.get("unit"), "usage unit")
-                selected, reason = price(binding, skus, currency, collected)
-                line.update(quantity=str(quantity), unit=unit, assumption=assumption, price=selected, reason=reason)
-                if selected:
+                if "quantity_from" in binding:
+                    quantity, quantity_reason = inventory_quantity(item, dimension, binding, config, items)
+                else:
+                    quantity = number(binding.get("quantity"), "usage quantity")
+                    quantity_reason = None
+                selected, price_reason = price(binding, skus, currency, collected, estimate_period)
+                reason = quantity_reason or price_reason
+                line.update(quantity=str(quantity) if quantity is not None else None, unit=unit,
+                            assumption=assumption, price=selected, reason=reason)
+                if selected and reason is None:
                     line["amount"] = str(quantity * Decimal(selected["rate"]))
             lines.append(line)
+    tier_groups = {}
+    for line in lines:
+        selected = line["price"]
+        if selected and "first_tier_limit" in selected:
+            tier_groups.setdefault(selected["sku"], []).append(line)
+    for sku, group in tier_groups.items():
+        declared = {line["price"]["tier_scope_usage"] for line in group if "tier_scope_usage" in line["price"]}
+        periods = {period(line["price"]["tier_scope_period"]) for line in group
+                   if "tier_scope_period" in line["price"]}
+        require(len({Decimal(value) for value in declared}) <= 1 and len(periods) <= 1,
+                f"{sku}: inconsistent tier-scope declarations")
+        known_usage = sum((Decimal(line["quantity"]) for line in group if line["quantity"] is not None), Decimal(0))
+        require(not declared or Decimal(next(iter(declared))) >= known_usage,
+                f"{sku}: tier-scope usage is less than combined inventory usage")
     priced = [Decimal(line["amount"]) for line in lines if line["amount"] is not None]
+    groups = {}
+    for line in lines:
+        selected = line["price"]
+        key = (by_address[line["address"]]["type"], line["dimension"], line["unit"],
+               selected["sku"] if selected else None)
+        groups.setdefault(key, []).append(line)
+    rollups = []
+    for (kind, dimension, unit, sku), group in groups.items():
+        amounts = [Decimal(line["amount"]) for line in group if line["amount"] is not None]
+        quantities = [Decimal(line["quantity"]) for line in group if line["quantity"] is not None]
+        rollups.append({"type": kind, "dimension": dimension, "unit": unit, "sku": sku,
+                        "resource_count": len(group), "addresses": [line["address"] for line in group],
+                        "quantity": str(sum(quantities, Decimal(0))) if len(quantities) == len(group) else None,
+                        "priced_subtotal": str(sum(amounts, Decimal(0))) if amounts else None,
+                        "complete": len(amounts) == len(group)})
     return {"schema_version": 1,
             "metadata": {"generated_at": datetime.now(timezone.utc).isoformat(), "inventory_kind": inventory_kind,
                          "project_id": config["project_id"], "period": config["period"], "currency": currency,
                          "input_sha256": hashes},
-            "resources": [{"address": item["address"], "type": item["type"]} for item in items],
+            "resources": [resource_summary(item) for item in items],
             "estimates": {"lines": lines, "priced_subtotal": str(sum(priced, Decimal(0))) if priced else None,
-                          "complete_total": None},
+                          "groups": rollups, "complete_total": None},
+            "coverage": {"priced_lines": len(priced), "unknown_lines": len(lines) - len(priced)},
             "actuals": actuals(billing, config, by_address),
             "warnings": ["Priced subtotal is incomplete and is not a quote or total; omitted costs are unknown.",
                          "SKU selection, resource association, units, region and usage are operator assertions.",
                          "Rates are public snapshots, not negotiated prices; they may change during the period.",
+                         "Group subtotals repeat leaf estimates and must not be added to them.",
                          "Billing exports may be delayed or revised; unmatched charges are not assumed zero.",
                          "No estimate-to-actual variance is computed because inventory and billing scopes may differ."]}
 
@@ -346,7 +519,8 @@ def render(report):
                   f"Period: {json.dumps(report['metadata']['period'])}", ""]
     rows = []
     for item in report["resources"]:
-        rows.append({"section": "inventory", "address": item["address"], "type": item["type"]})
+        rows.append({"section": "inventory", "address": item["address"], "type": item["type"],
+                     "detail": json.dumps(item)})
         text_lines.append(f"Resource: {item['address']} ({item['type']})")
     for line in report["estimates"]["lines"]:
         rows.append({"section": "estimate", **{key: line[key] for key in
@@ -357,6 +531,13 @@ def render(report):
                           f"{line['amount'] if line['amount'] is not None else 'unknown'} "
                           f"{report['metadata']['currency']}"
                           + (f" - {line['reason']}" if line["reason"] else ""))
+    for group in report["estimates"]["groups"]:
+        rows.append({"section": "estimate_group", "type": group["type"], "dimension": group["dimension"],
+                     "quantity": group["quantity"], "unit": group["unit"],
+                     "amount": group["priced_subtotal"], "currency": report["metadata"]["currency"],
+                     "detail": json.dumps(group)})
+    rows.append({"section": "estimate_subtotal", "amount": report["estimates"]["priced_subtotal"],
+                 "currency": report["metadata"]["currency"]})
     actual = report["actuals"]
     text_lines.extend(["", f"Incomplete priced subtotal: {report['estimates']['priced_subtotal'] or 'unknown'}",
                        f"Actuals: {actual['status']}; {actual.get('subtotal') or 'unknown'}",
