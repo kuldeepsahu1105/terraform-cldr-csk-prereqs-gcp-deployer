@@ -111,6 +111,9 @@ targeted_ingress_target_tags  = []
 ### For IAM-managed access instead, enable OS Login and configure approved
 ### bastion_ssh_users; Google account emails are not needed for SSH key mode.
 enable_bastion            = true
+# Reserved for parity; true is rejected until exclusive firewall targeting is available.
+bastion_http01_enabled    = false
+bastion_enable_http       = false
 enable_bastion_bootstrap  = true
 bastion_subnet_key        = "services"
 bastion_machine_type      = "e2-medium"

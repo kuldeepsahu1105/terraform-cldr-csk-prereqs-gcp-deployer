@@ -109,34 +109,6 @@ run "private_bastion_override" {
   }
 }
 
-run "credential_handoff" {
-  command = apply
-
-  variables {
-    project_id         = "example-csk-project"
-    write_artifacts    = false
-    admin_source_cidrs = ["192.0.2.0/24"]
-  }
-
-  override_resource {
-    target = module.identity.google_service_account_key.this[0]
-    values = {
-      name        = "projects/example-csk-project/serviceAccounts/example/keys/test-key"
-      private_key = "eyJwcml2YXRlX2tleSI6InRlc3Qtb25seSJ9"
-    }
-  }
-
-  assert {
-    condition     = nonsensitive(jsondecode(local_sensitive_file.credential_bundle[0].content).bastion.ssh_private_key_path) == output.bastion_ssh_private_key_file && nonsensitive(jsondecode(local_sensitive_file.credential_bundle[0].content).bastion.ssh_login_command) == output.bastion_ssh_command
-    error_message = "The protected credential handoff must include the SSH key path and login command."
-  }
-
-  assert {
-    condition     = nonsensitive(jsondecode(local_sensitive_file.credential_bundle[0].content).credential.private_key_json) == "{\"private_key\":\"test-only\"}"
-    error_message = "The credential handoff must retain the GCP service account key."
-  }
-}
-
 run "os_login_override" {
   command = plan
 
@@ -192,5 +164,33 @@ run "explicit_opt_outs" {
   assert {
     condition     = output.bastion == null && !output.storage.enabled && output.filestore == null && length(output.ccf_dns_zones) == 0 && length(output.dns_zones) == 0 && output.bastion_ssh_private_key_file == null && output.bastion_ssh_command == null
     error_message = "Explicit opt-outs must preserve the previous minimal profile."
+  }
+}
+
+run "credential_handoff" {
+  command = apply
+
+  variables {
+    project_id         = "example-csk-project"
+    write_artifacts    = false
+    admin_source_cidrs = ["192.0.2.0/24"]
+  }
+
+  override_resource {
+    target = module.identity.google_service_account_key.this[0]
+    values = {
+      name        = "projects/example-csk-project/serviceAccounts/example/keys/test-key"
+      private_key = "eyJwcml2YXRlX2tleSI6InRlc3Qtb25seSJ9"
+    }
+  }
+
+  assert {
+    condition     = nonsensitive(jsondecode(local_sensitive_file.credential_bundle[0].content).bastion.ssh_private_key_path) == output.bastion_ssh_private_key_file && nonsensitive(jsondecode(local_sensitive_file.credential_bundle[0].content).bastion.ssh_login_command) == output.bastion_ssh_command
+    error_message = "The protected credential handoff must include the SSH key path and login command."
+  }
+
+  assert {
+    condition     = nonsensitive(jsondecode(local_sensitive_file.credential_bundle[0].content).credential.private_key_json) == "{\"private_key\":\"test-only\"}"
+    error_message = "The credential handoff must retain the GCP service account key."
   }
 }

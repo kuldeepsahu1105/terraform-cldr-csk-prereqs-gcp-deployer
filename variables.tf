@@ -214,12 +214,16 @@ variable "enable_admin_ingress" {
 }
 
 variable "admin_source_cidrs" {
-  description = "Required when enable_admin_ingress=true. Use trusted restricted CIDRs; unrestricted /0 ranges are rejected."
+  description = "Required when enable_admin_ingress=true. Use trusted restricted CIDRs of one address family; unrestricted /0 ranges are rejected."
   type        = list(string)
   default     = []
   validation {
     condition     = alltrue([for cidr in var.admin_source_cidrs : can(cidrhost(cidr, 0)) && try(tonumber(split("/", cidr)[1]) > 0, false)])
     error_message = "admin_source_cidrs must contain valid restricted CIDRs; unrestricted /0 ranges are prohibited."
+  }
+  validation {
+    condition     = length(distinct([for cidr in var.admin_source_cidrs : strcontains(cidr, ":")])) <= 1
+    error_message = "admin_source_cidrs must contain only IPv4 or only IPv6 CIDRs; a GCP firewall rule cannot mix address families."
   }
 }
 
@@ -283,6 +287,28 @@ variable "enable_bastion" {
   description = "Create an administration VM by default. Review its subnet, zone, OS Login, users, and public access."
   type        = bool
   default     = true
+}
+
+variable "bastion_http01_enabled" {
+  description = "Reserved AWS-parity input. Enabling it is blocked until exclusive bastion firewall targeting can be enforced."
+  type        = bool
+  default     = false
+  nullable    = false
+  validation {
+    condition     = !var.bastion_http01_enabled
+    error_message = "bastion_http01_enabled is not supported: exclusive bastion firewall targeting cannot be guaranteed."
+  }
+}
+
+variable "bastion_enable_http" {
+  description = "Reserved AWS-parity input. Enabling it is blocked until exclusive bastion firewall targeting can be enforced."
+  type        = bool
+  default     = false
+  nullable    = false
+  validation {
+    condition     = !var.bastion_enable_http
+    error_message = "bastion_enable_http is not supported: exclusive bastion firewall targeting cannot be guaranteed."
+  }
 }
 
 variable "enable_bastion_bootstrap" {

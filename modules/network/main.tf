@@ -161,6 +161,13 @@ resource "google_compute_firewall" "admin" {
   source_ranges = var.admin_source_cidrs
   target_tags   = ["${var.prefix}-admin"]
 
+  lifecycle {
+    precondition {
+      condition     = length(var.admin_source_cidrs) > 0
+      error_message = "Set restricted admin_source_cidrs when enable_admin_ingress is true."
+    }
+  }
+
   allow {
     protocol = "tcp"
     ports    = [for port in var.admin_ports : tostring(port)]
@@ -223,6 +230,10 @@ resource "google_service_account" "bastion" {
 
 resource "google_compute_instance" "bastion" {
   count = var.enable_bastion ? 1 : 0
+
+  lifecycle {
+    prevent_destroy = true
+  }
 
   project      = var.project_id
   name         = "${var.prefix}-bastion"

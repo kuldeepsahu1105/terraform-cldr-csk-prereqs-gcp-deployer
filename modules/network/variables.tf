@@ -25,13 +25,47 @@ variable "enable_cloud_nat" { type = bool }
 variable "nat_min_ports_per_vm" { type = number }
 variable "enable_internal_ingress" { type = bool }
 variable "enable_admin_ingress" { type = bool }
-variable "admin_source_cidrs" { type = list(string) }
+variable "admin_source_cidrs" {
+  type = list(string)
+  validation {
+    condition     = alltrue([for cidr in var.admin_source_cidrs : can(cidrhost(cidr, 0)) && try(tonumber(split("/", cidr)[1]) > 0, false)])
+    error_message = "admin_source_cidrs must contain valid restricted CIDRs; unrestricted /0 ranges are prohibited."
+  }
+  validation {
+    condition     = length(distinct([for cidr in var.admin_source_cidrs : strcontains(cidr, ":")])) <= 1
+    error_message = "admin_source_cidrs must contain only IPv4 or only IPv6 CIDRs."
+  }
+}
 variable "admin_ports" { type = list(number) }
 variable "enable_targeted_ingress" { type = bool }
-variable "targeted_ingress_source_cidrs" { type = list(string) }
+variable "targeted_ingress_source_cidrs" {
+  type = list(string)
+  validation {
+    condition     = alltrue([for cidr in var.targeted_ingress_source_cidrs : can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) > 0, false)])
+    error_message = "targeted_ingress_source_cidrs must contain valid IPv4 CIDRs narrower than /0."
+  }
+}
 variable "targeted_ingress_target_tags" { type = list(string) }
 variable "enable_iap_ssh" { type = bool }
 variable "enable_bastion" { type = bool }
+variable "bastion_http01_enabled" {
+  type     = bool
+  default  = false
+  nullable = false
+  validation {
+    condition     = !var.bastion_http01_enabled
+    error_message = "bastion_http01_enabled is not supported: exclusive bastion firewall targeting cannot be guaranteed."
+  }
+}
+variable "bastion_enable_http" {
+  type     = bool
+  default  = false
+  nullable = false
+  validation {
+    condition     = !var.bastion_enable_http
+    error_message = "bastion_enable_http is not supported: exclusive bastion firewall targeting cannot be guaranteed."
+  }
+}
 variable "enable_bastion_bootstrap" {
   type     = bool
   nullable = false

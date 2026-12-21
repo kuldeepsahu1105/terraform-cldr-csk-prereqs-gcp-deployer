@@ -19,6 +19,7 @@ dashboard-test:
 
 test: init dashboard-test
 	terraform test
+	python3 tests/test_bastion_lifecycle.py
 	terraform test -test-directory=tests/sample-profile -var-file=terraform.tfvars.sample
 	terraform init -backend=false -test-directory=tests/bastion-bootstrap
 	terraform test -test-directory=tests/bastion-bootstrap

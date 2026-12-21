@@ -51,6 +51,8 @@ module "network" {
   targeted_ingress_target_tags  = var.targeted_ingress_target_tags
   enable_iap_ssh                = var.enable_iap_ssh
   enable_bastion                = var.enable_bastion
+  bastion_http01_enabled        = var.bastion_http01_enabled
+  bastion_enable_http           = var.bastion_enable_http
   enable_bastion_bootstrap      = var.enable_bastion_bootstrap
   bastion_subnet_key            = var.bastion_subnet_key
   bastion_machine_type          = var.bastion_machine_type
