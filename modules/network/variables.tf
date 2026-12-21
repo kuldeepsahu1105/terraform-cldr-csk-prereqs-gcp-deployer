@@ -28,12 +28,16 @@ variable "enable_admin_ingress" { type = bool }
 variable "admin_source_cidrs" {
   type = list(string)
   validation {
-    condition     = alltrue([for cidr in var.admin_source_cidrs : can(cidrhost(cidr, 0)) && try(tonumber(split("/", cidr)[1]) > 0, false)])
+    condition     = !(var.enable_admin_ingress || var.bastion_enable_http) || alltrue([for cidr in var.admin_source_cidrs : can(cidrhost(cidr, 0)) && try(tonumber(split("/", cidr)[1]) > 0, false)])
     error_message = "admin_source_cidrs must contain valid restricted CIDRs; unrestricted /0 ranges are prohibited."
   }
   validation {
-    condition     = length(distinct([for cidr in var.admin_source_cidrs : strcontains(cidr, ":")])) <= 1
+    condition     = !(var.enable_admin_ingress || var.bastion_enable_http) || length(distinct([for cidr in var.admin_source_cidrs : strcontains(cidr, ":")])) <= 1
     error_message = "admin_source_cidrs must contain only IPv4 or only IPv6 CIDRs."
+  }
+  validation {
+    condition     = !var.bastion_enable_http || length(var.admin_source_cidrs) > 0
+    error_message = "bastion_enable_http requires nonempty restricted admin_source_cidrs."
   }
 }
 variable "admin_ports" { type = list(number) }
@@ -41,8 +45,12 @@ variable "enable_targeted_ingress" { type = bool }
 variable "targeted_ingress_source_cidrs" {
   type = list(string)
   validation {
-    condition     = alltrue([for cidr in var.targeted_ingress_source_cidrs : can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) > 0, false)])
+    condition     = !var.enable_targeted_ingress || alltrue([for cidr in var.targeted_ingress_source_cidrs : can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) > 0, false)])
     error_message = "targeted_ingress_source_cidrs must contain valid IPv4 CIDRs narrower than /0."
+  }
+  validation {
+    condition     = !var.enable_targeted_ingress || length(var.targeted_ingress_source_cidrs) > 0
+    error_message = "enable_targeted_ingress requires nonempty targeted_ingress_source_cidrs."
   }
 }
 variable "targeted_ingress_target_tags" { type = list(string) }
@@ -62,8 +70,8 @@ variable "bastion_enable_http" {
   default  = false
   nullable = false
   validation {
-    condition     = !var.bastion_enable_http || (var.enable_bastion && length(var.admin_source_cidrs) > 0)
-    error_message = "bastion_enable_http requires enable_bastion and nonempty restricted admin_source_cidrs."
+    condition     = !var.bastion_enable_http || var.enable_bastion
+    error_message = "bastion_enable_http requires enable_bastion."
   }
 }
 variable "enable_bastion_bootstrap" {

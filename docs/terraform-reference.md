@@ -61,7 +61,7 @@
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
 | <a name="input_admin_ports"></a> [admin\_ports](#input\_admin\_ports) | Conditional TCP ports used only when enable\_admin\_ingress=true. Update if administrative services use ports other than 22. | `list(number)` | <pre>[<br/>  22<br/>]</pre> | no |
-| <a name="input_admin_source_cidrs"></a> [admin\_source\_cidrs](#input\_admin\_source\_cidrs) | Required when enable\_admin\_ingress=true. Use trusted restricted CIDRs of one address family; unrestricted /0 ranges are rejected. | `list(string)` | `[]` | no |
+| <a name="input_admin_source_cidrs"></a> [admin\_source\_cidrs](#input\_admin\_source\_cidrs) | Required for direct admin ingress or bastion HTTP. Active rules require restricted CIDRs of one address family. | `list(string)` | `[]` | no |
 | <a name="input_artifacts_directory"></a> [artifacts\_directory](#input\_artifacts\_directory) | Optional artifact directory relative to the root module. Update when generated files must be stored elsewhere. | `string` | `"generated"` | no |
 | <a name="input_bastion_assign_public_ip"></a> [bastion\_assign\_public\_ip](#input\_bastion\_assign\_public\_ip) | Assign a public IP to the bastion by default. Set false and disable direct admin ingress for private IAP access. | `bool` | `true` | no |
 | <a name="input_bastion_enable_http"></a> [bastion\_enable\_http](#input\_bastion\_enable\_http) | Opt in to bastion TCP 80 from restricted admin\_source\_cidrs. Requires an enabled bastion and nonempty trusted CIDRs. | `bool` | `false` | no |

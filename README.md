@@ -184,6 +184,8 @@ Network tags can be changed on a running VM, but anyone with appropriate VM perm
 
 Direct admin CIDRs reject IPv4 and IPv6 `/0` ranges, including non-canonical forms. A single GCP firewall rule supports only one address family, so `admin_source_cidrs` cannot mix IPv4 and IPv6. Acceptance of an IPv6 CIDR does not enable IPv6 on a subnet or VM: this module creates IPv4-only subnet interfaces by default.
 
+To remove a legacy unrestricted rule, disable the feature that uses it and review the deletion plan even if its old CIDR remains in the inputs. Admin CIDRs are validated whenever direct admin ingress **or** trusted bastion HTTP is enabled; targeted CIDRs are validated whenever targeted ingress is enabled, including for Filestore. Disabled features do not use their stale CIDRs. Correct or remove those values before re-enabling either feature.
+
 ## Platform parity and limitations
 
 The GCP defaults retain a public-addressed administration VM, NAT, object storage, Filestore and public/private DNS; the Azure prerequisites likewise default to an admin VM with a public IP and NAT. The AWS root defaults omit the public subnet and bastion; its full deployment profile can enable them. These are similar purposes, not identical defaults or services. GCP uses IAP, Cloud NAT, GCS, Filestore and Cloud DNS rather than AWS SSM, NAT Gateway, S3, EFS and Route 53; verify provider-specific IAM, capacity, DNS ownership, routing, data retention and pricing before deployment. No credentials, storage lifecycles or existing resource addresses are changed by the HTTP inputs.

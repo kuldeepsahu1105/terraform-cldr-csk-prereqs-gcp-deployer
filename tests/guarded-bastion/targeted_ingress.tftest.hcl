@@ -82,7 +82,9 @@ run "missing_cidr" {
 run "reject_unrestricted" {
   command = plan
   variables {
+    enable_targeted_ingress       = true
     targeted_ingress_source_cidrs = ["0.0.0.0/0"]
+    targeted_ingress_target_tags  = ["approved-ccf-ingress"]
   }
   expect_failures = [var.targeted_ingress_source_cidrs]
 }
@@ -90,7 +92,9 @@ run "reject_unrestricted" {
 run "reject_noncanonical_unrestricted_targeted_ingress" {
   command = plan
   variables {
+    enable_targeted_ingress       = true
     targeted_ingress_source_cidrs = ["192.0.2.1/0"]
+    targeted_ingress_target_tags  = ["approved-ccf-ingress"]
   }
   expect_failures = [var.targeted_ingress_source_cidrs]
 }

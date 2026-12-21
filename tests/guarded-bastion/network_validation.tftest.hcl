@@ -44,21 +44,40 @@ run "reject_empty_admin_sources" {
 run "reject_unrestricted_admin_ipv6" {
   command = plan
   module { source = "./modules/network" }
-  variables { admin_source_cidrs = ["2001:db8::1/0"] }
+  variables {
+    enable_admin_ingress = true
+    admin_source_cidrs   = ["2001:db8::1/0"]
+  }
   expect_failures = [var.admin_source_cidrs]
 }
 
 run "reject_mixed_admin_sources" {
   command = plan
   module { source = "./modules/network" }
-  variables { admin_source_cidrs = ["192.0.2.0/24", "2001:db8::/32"] }
+  variables {
+    enable_admin_ingress = true
+    admin_source_cidrs   = ["192.0.2.0/24", "2001:db8::/32"]
+  }
   expect_failures = [var.admin_source_cidrs]
 }
 
 run "reject_unrestricted_targeted_sources" {
   command = plan
   module { source = "./modules/network" }
-  variables { targeted_ingress_source_cidrs = ["192.0.2.1/0"] }
+  variables {
+    enable_targeted_ingress       = true
+    targeted_ingress_source_cidrs = ["192.0.2.1/0"]
+  }
+  expect_failures = [var.targeted_ingress_source_cidrs]
+}
+
+run "reject_empty_targeted_sources" {
+  command = plan
+  module { source = "./modules/network" }
+  variables {
+    enable_targeted_ingress      = true
+    targeted_ingress_target_tags = ["approved-ccf-ingress"]
+  }
   expect_failures = [var.targeted_ingress_source_cidrs]
 }
 
@@ -89,7 +108,36 @@ run "reject_trusted_http_without_sources" {
     enable_bastion      = true
     bastion_enable_http = true
   }
-  expect_failures = [var.bastion_enable_http]
+  expect_failures = [var.admin_source_cidrs]
+}
+
+run "trusted_http_rejects_unrestricted_sources" {
+  command = plan
+  module { source = "./modules/network" }
+  variables {
+    enable_bastion      = true
+    bastion_enable_http = true
+    admin_source_cidrs  = ["0.0.0.0/0"]
+  }
+  expect_failures = [var.admin_source_cidrs]
+}
+
+run "inactive_ingress_allows_stale_ranges" {
+  command = plan
+  module { source = "./modules/network" }
+  variables {
+    admin_source_cidrs            = ["192.0.2.1/0", "2001:db8::1/0"]
+    targeted_ingress_source_cidrs = ["192.0.2.1/0"]
+  }
+  assert {
+    condition = (
+      length(google_compute_firewall.admin) == 0 &&
+      length(google_compute_firewall.bastion_http) == 0 &&
+      length(google_compute_firewall.targeted_ingress) == 0 &&
+      length(google_compute_firewall.bastion_targeted_ingress) == 0
+    )
+    error_message = "Inactive ingress ranges must not create firewall rules."
+  }
 }
 
 run "bastion_http_rules" {
