@@ -204,6 +204,38 @@ resource "google_compute_firewall" "bastion_targeted_ingress" {
   }
 }
 
+resource "google_compute_firewall" "bastion_http01" {
+  count = var.bastion_http01_enabled && var.enable_bastion ? 1 : 0
+
+  project                 = local.network_project_id
+  name                    = "${var.prefix}-bastion-http01"
+  network                 = local.network_self_link
+  direction               = "INGRESS"
+  source_ranges           = ["0.0.0.0/0"]
+  target_service_accounts = [google_service_account.bastion[0].email]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["80"]
+  }
+}
+
+resource "google_compute_firewall" "bastion_http" {
+  count = var.bastion_enable_http && var.enable_bastion ? 1 : 0
+
+  project                 = local.network_project_id
+  name                    = "${var.prefix}-bastion-http"
+  network                 = local.network_self_link
+  direction               = "INGRESS"
+  source_ranges           = var.admin_source_cidrs
+  target_service_accounts = [google_service_account.bastion[0].email]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["80"]
+  }
+}
+
 resource "google_compute_firewall" "iap_ssh" {
   count = var.enable_iap_ssh ? 1 : 0
 

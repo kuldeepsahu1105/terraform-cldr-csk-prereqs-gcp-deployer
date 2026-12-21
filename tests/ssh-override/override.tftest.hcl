@@ -2,10 +2,6 @@ mock_provider "google" {}
 mock_provider "local" {}
 mock_provider "tls" {}
 
-variable "test_key_file" {
-  type = string
-}
-
 run "reuse_private_key" {
   command = plan
 
@@ -19,7 +15,6 @@ run "reuse_private_key" {
     enable_storage                = false
     enable_filestore              = false
     dns_zones                     = {}
-    bastion_ssh_private_key_file  = var.test_key_file
   }
 
   override_data {
@@ -30,7 +25,7 @@ run "reuse_private_key" {
   }
 
   assert {
-    condition     = length(tls_private_key.bastion) == 0 && length(local_sensitive_file.bastion_key) == 0 && output.bastion_ssh_private_key_file == var.test_key_file
+    condition     = length(tls_private_key.bastion) == 0 && length(local_sensitive_file.bastion_key) == 0 && output.bastion_ssh_private_key_file == var.bastion_ssh_private_key_file
     error_message = "An explicitly supplied SSH key must be reused, not replaced."
   }
 
@@ -40,7 +35,7 @@ run "reuse_private_key" {
   }
 
   assert {
-    condition     = nonsensitive(data.tls_public_key.bastion[0].private_key_openssh) == file(var.test_key_file)
+    condition     = nonsensitive(data.tls_public_key.bastion[0].private_key_openssh) == file(var.bastion_ssh_private_key_file)
     error_message = "The existing private key must be read to derive the bastion public key."
   }
 }

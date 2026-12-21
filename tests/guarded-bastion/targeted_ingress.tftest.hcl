@@ -1,3 +1,4 @@
+mock_provider "aws" {}
 mock_provider "google" {}
 mock_provider "local" {}
 mock_provider "tls" {}

@@ -6,7 +6,9 @@ See the [changelog](CHANGELOG.md) for notable project updates.
 
 The AWS-like defaults reuse an existing GCP project and create a custom-mode VPC with regional subnets, Private Google Access and flow logs, Cloud NAT, a public-addressed bastion, GCS bucket, Filestore share, public/private CCF DNS zones, and a downstream service account with a JSON key and mode-`0600` local credential bundle. Supply the required trusted SSH CIDR, `ccf_dns_base_domain`, and parent delegation inputs, or explicitly disable the corresponding features. These incur costs, notably Filestore's provisioned 1024 GiB minimum.
 
-GCP has no AWS-style public subnet or Internet Gateway: public access depends on VM external IPs, routes, and firewall rules. The sample uses Cloud NAT for outbound access for VMs without public IPs, while the bastion has an external IP and restricted SSH ingress. Use private IAP-only access instead if preferred. DNS delegation must be configured or handled externally. The downstream identity has no project roles until approved roles are supplied. These examples do not establish complete Cloudera product requirements.
+GCP has no AWS-style public subnet or Internet Gateway: public access depends on VM external IPs, routes, and firewall rules. The sample uses Cloud NAT for outbound access for VMs without public IPs, while the bastion has an external IP and restricted SSH ingress. Use private IAP-only access instead if preferred. DNS delegation must be configured or handled externally. The downstream identity has no project roles until approved roles are supplied. Cross-check the current official [CCF GCP project and network requirements](https://docs.cloudera.com/cloudera-cloud-factory/2.0/prerequisites/topics/ccf-gcp-gcp-requirements.html) and [common installation prerequisites](https://docs.cloudera.com/cloudera-cloud-factory/2.0/prerequisites/topics/ccf-prereq-prerequisites-for-installing-cloudera-cloud-factory.html); this deployer does not establish or verify all product requirements.
+
+For the full stack, also check the official [Anywhere Cloud infrastructure overview](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/awc-setting-up-infrastructure-overview.html), [GCP infrastructure requirements](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/ccf-gcp-gcp-requirements.html), and [preparing CCF for Anywhere Cloud](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/awc-preparing-ccf-for-awc.html). The [CSK cluster prerequisites](https://docs.cloudera.com/cloudera-cloud-factory/2.0/prerequisites/topics/ccf-prereq-ag-cloudera-service-for-kubernetes-cluster-for-cloudera-cloud-factory.html) reference covers air-gapped installations. Verify current requirements and support status for your deployment with Cloudera.
 
 ## Prefix-driven naming
 
@@ -29,7 +31,7 @@ All supported labels include `deployment=<prefix>`. Names exceeding a GCP limit 
 
 ## Quick start
 
-Use Terraform `>= 1.9.0, < 2.0.0` (CI uses 1.9.8), Google Cloud CLI for local ADC, and an authorized GCP identity. Run commands from the repository root. This deployer uses **`terraform.tfvars`, not a sourced `.env` file**, for infrastructure settings.
+Use Terraform `>= 1.9.0, < 2.0.0` (CI uses 1.9.8), Google Cloud CLI for local ADC, and an authorized GCP identity. Run commands from the repository root. Use `terraform.tfvars` or the [alternative YAML saved-plan workflow](#alternative-yaml-saved-plan-workflow), not a sourced `.env` file.
 
 ```bash
 # First-time setup only; do not overwrite an existing environment's inputs.
@@ -76,6 +78,24 @@ terraform plan
 ```
 
 Do not proceed on errors or failed-check warnings. `plan` contacts GCP but does not provision resources; a later, explicitly approved `terraform apply` does. Never hand-edit `generated/` artifacts or state: update `terraform.tfvars` and let Terraform regenerate managed outputs during an approved apply.
+
+## Alternative YAML saved-plan workflow
+
+The standalone prerequisites deployer also accepts [`terraform-inputs.yaml.sample`](terraform-inputs.yaml.sample). Copy it to `terraform-inputs.<prefix>.yaml`, set mode `0600`, and edit the placeholders and choices using the same checklist above. Omitted keys use Terraform defaults; review all defaults before planning. The GCP E2E automation does **not** automatically consume this file.
+
+Initialize the intended backend and **explicitly select the existing workspace**, including `default` if that is where the deployment already lives. Never create or switch workspaces merely to match the prefix; a different workspace has different state. Migrate settings from any `terraform.tfvars`, `terraform.tfvars.json`, or `*.auto.tfvars[.json]` to YAML and remove those auto-loaded files from this root before using this workflow. The command rejects them to prevent hidden overrides. `TF_VAR_*`, provider credentials, Terraform CLI configuration, and the selected backend still apply; protect secrets, state, and plans. `TF_CLI_ARGS`, `TF_CLI_ARGS_show` and `TF_CLI_ARGS_plan`/`TF_CLI_ARGS_apply` must be unset for this workflow.
+
+```bash
+cp -i terraform-inputs.yaml.sample terraform-inputs.cldr-csk.yaml
+chmod 600 terraform-inputs.cldr-csk.yaml
+# Edit the YAML, initialize the intended backend, and explicitly select its existing workspace.
+make plan PREFIX=cldr-csk WORKSPACE=default YAML_CONFIG=terraform-inputs.cldr-csk.yaml PLAN_FILE=reviewed.tfplan
+terraform show reviewed.tfplan
+# Only after reviewing and approving that exact plan:
+make apply WORKSPACE=default PLAN_FILE=reviewed.tfplan
+```
+
+`PREFIX` must match the YAML; `WORKSPACE` must match the workspace already selected. Planning requires a new `PLAN_FILE` and uses a private temporary JSON var-file; applying accepts only the saved plan, not YAML. The wrapper rejects plans that update, replace or delete the managed bastion; it permits creation and no-op. Use a new plan filename for every rerun. A saved plan contains sensitive data and can become stale; Terraform must reject stale state and operators must review all intended changes. The wrapper never selects a workspace, initializes a backend, or applies during planning. The existing direct Terraform/tfvars workflow is unchanged.
 
 ## Architecture
 
@@ -136,7 +156,7 @@ The bastion startup script installs CSK administration tools and the Cloud DNS s
 
 The managed VM has `prevent_destroy`: plans that destroy or replace it, including disabling `enable_bastion`, fail while the resource configuration remains present. Removing the whole module or resource configuration also removes that protection; protect state and review every plan. This does not prevent in-place changes, VM stops, out-of-band deletion, or address changes. The external IPv4 address is ephemeral, not reserved. Image and bootstrap changes are not ignored; review any resulting updates or blocked replacement rather than bypassing the guard.
 
-`bastion_http01_enabled` and `bastion_enable_http` default to false, but **cannot currently be enabled**. Unlike AWS, GCP VPC firewall selectors based on a service account or network tag can select other VMs too, including in a Shared VPC; this module cannot enforce exclusive attachment. Both flags fail validation rather than create a potentially broader rule. They do not configure application ACME. The existing opt-in all-protocol targeted ingress is not an HTTP-01 substitute. A separate, independently reviewed solution must establish exclusive targeting and port 80 access; successful validation also requires a reachable public IPv4 address, DNS, a listener and applicable routes and firewall policies.
+`bastion_http01_enabled` and `bastion_enable_http` default to false. HTTP-01 creates a VPC rule allowing public **IPv4 TCP 80 only** and requires an enabled bastion with a public IPv4 address. Trusted HTTP creates a separate TCP 80 rule from nonempty, restricted `admin_source_cidrs` and requires an enabled bastion. These rules target the existing dedicated bastion service account; the module assigns that identity only to its bastion. Other VMs, including Shared VPC service-project VMs, can also match if a privileged operator attaches that account elsewhere. Restrict its use and audit membership before enabling either rule, and after changes. Disabling either flag removes its rule on an approved apply; review the plan for unrelated changes. The flags do not configure application ACME or a listener: HTTP-01 also needs public DNS, routes, applicable firewall policies and a working responder. The existing opt-in all-protocol targeted ingress is not an HTTP-01 substitute.
 
 Network tags can be changed on a running VM, but anyone with appropriate VM permissions can attach the same tag elsewhere. IAM-governed secure tags and network firewall policies allow finer access control, but one tag value can still bind to multiple VMs and inherited bindings must be considered. A destination IP filter narrows packets, not VM identity, and can become stale or be reused. Inventory alone is a point-in-time check, not enforcement. See Google's [network tag](https://cloud.google.com/vpc/docs/add-remove-network-tags) and [secure tag](https://cloud.google.com/firewall/docs/tags-firewalls-overview) documentation.
 
@@ -146,7 +166,11 @@ Direct admin CIDRs reject IPv4 and IPv6 `/0` ranges, including non-canonical for
 
 The GCP defaults retain a public-addressed administration VM, NAT, object storage, Filestore and public/private DNS; the Azure prerequisites likewise default to an admin VM with a public IP and NAT. The AWS root defaults omit the public subnet and bastion; its full deployment profile can enable them. These are similar purposes, not identical defaults or services. GCP uses IAP, Cloud NAT, GCS, Filestore and Cloud DNS rather than AWS SSM, NAT Gateway, S3, EFS and Route 53; verify provider-specific IAM, capacity, DNS ownership, routing, data retention and pricing before deployment. No credentials, storage lifecycles or existing resource addresses are changed by the HTTP inputs.
 
-AWS offers the default-off HTTP flags and a YAML-driven saved-plan workflow; GCP does not yet support either HTTP flag or that YAML interface. GCP's `make plan` directly invokes Terraform and does not provide equivalent workspace, configuration or saved-plan protections. Preserve the existing backend, workspace and state when integrating external automation; do not assume the AWS YAML schema is interchangeable. GCP's generated cost assumptions are qualitative, not the AWS or Azure price-based cost reports. This comparison uses AWS prerequisites revision `0c46cbf3dc156a94674f7ea9859dfaa28297e360` and Azure revision `032e55f05be5f5ce46f6b68473b619e4160cef83`.
+AWS, Azure and GCP expose separate default-off trusted HTTP and HTTP-01 switches, but use different target identities and access models. In GCP, the service account may also select other VMs if reused. AWS defaults to an optional Elastic IP, Azure's default admin public IP is static, and this module's existing GCP public address is ephemeral. It does not allocate or attach a static address: migrating an existing VM can change its public address and disrupt connections or DNS. Choose a reservation/import and migration strategy only after inspecting the deployed address and approving downtime or cutover; do not assume a default toggle can preserve it.
+
+The GCP defaults create a key and local credential bundle unless explicitly disabled; roles must be chosen separately. Do not copy AWS or Azure credentials or assume their lifecycle maps to GCP. Shared VPC host/service-project configuration, scoped permissions, private services access and any required service connection policy need independent review; see the [Shared VPC guide](docs/ccf-shared-vpc.md). GCS, Filestore and DNS have provider-specific deletion, retention, delegation and recovery behavior. Review plans and protect state and data before any teardown; `prevent_destroy` protects the bastion only while its resource configuration remains present.
+
+The YAML saved-plan workflow uses GCP variable names and preserves the currently selected workspace; AWS's wrapper selects its prefix workspace, so the two interfaces are not interchangeable. Migrate inputs explicitly without moving state, and review fresh and rerun plans. GCP's generated cost assumptions are qualitative, not the AWS or Azure price-based cost reports. The baseline comparisons use AWS prerequisites revision `0c46cbf3dc156a94674f7ea9859dfaa28297e360` and Azure revision `032e55f05be5f5ce46f6b68473b619e4160cef83`, with Azure HTTP parity evaluated from its in-progress implementation.
 
 ## Shared NFS storage
 

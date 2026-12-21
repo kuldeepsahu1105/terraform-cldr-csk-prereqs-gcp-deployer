@@ -1,0 +1,94 @@
+# Copy to terraform-inputs.<prefix>.yaml, restrict permissions, and edit.
+# Keys are root Terraform variables; omitted keys retain Terraform defaults.
+project_id: "my-cloudera-platform"
+region: "us-central1"
+prefix: "cldr-csk"
+
+create_project: false
+project_name: null
+billing_account: null
+organization_id: null
+folder_id: null
+impersonate_service_account: null
+enable_required_apis: true
+
+create_vpc: true
+existing_network: null
+network_project_id: null
+routing_mode: "REGIONAL"
+subnets:
+  csk:
+    cidr: "10.40.0.0/20"
+  services:
+    cidr: "10.40.16.0/22"
+enable_cloud_nat: true
+nat_min_ports_per_vm: 64
+enable_internal_ingress: true
+
+# Replace the placeholder with a restricted trusted CIDR.
+enable_iap_ssh: true
+enable_admin_ingress: true
+admin_source_cidrs: ["<TRUSTED_SSH_CIDR>"]
+admin_ports: [22]
+enable_targeted_ingress: false
+targeted_ingress_source_cidrs: []
+targeted_ingress_target_tags: []
+
+enable_bastion: true
+enable_bastion_bootstrap: true
+bastion_subnet_key: "services"
+bastion_machine_type: "e2-medium"
+bastion_zone: null
+bastion_assign_public_ip: true
+# Trusted HTTP uses admin_source_cidrs; HTTP01 allows public IPv4 TCP 80.
+bastion_enable_http: false
+bastion_http01_enabled: false
+enable_os_login: false
+bastion_ssh_username: "cloudera"
+bastion_ssh_private_key_file: null
+bastion_ssh_users: []
+
+create_service_account: true
+existing_service_account_email: null
+service_account_project_roles: []
+create_service_account_key: true
+write_local_credential_bundle: true
+workload_identity_principals: []
+credential_bundle_filename: null
+
+enable_storage: true
+storage_bucket_name: null
+storage_force_destroy: false
+storage_retention_days: null
+enable_filestore: true
+filestore_location: null
+filestore_tier: "BASIC_HDD"
+filestore_connect_mode: "DIRECT_PEERING"
+filestore_capacity_gb: 1024
+filestore_allowed_cidrs: []
+
+# Supply an owned domain and parent delegation inputs, or disable delegation
+# and/or DNS explicitly. See README for ownership and migration precautions.
+ccf_dns_base_domain: null
+enable_ccf_public_dns: true
+enable_ccf_private_dns: true
+create_parent_dns_delegation: true
+parent_dns_provider: "route53"
+route53_parent_zone_domain: ""
+dns_zones: {}
+
+write_artifacts: true
+artifacts_directory: "generated"
+enable_hosted_ccf_registration: false
+ccf_registration_mode: "manual"
+ccf_base_url: null
+ccf_domain: null
+ccf_organization: null
+ccf_robot_access_key: null
+ccf_robot_secret_key: null
+ccf_cloud_credential_name: null
+ccf_gcp_service_account_key_json: null
+ccf_gcp_workload_identity: null
+ccf_transport_script: null
+ccf_api_path: null
+ccf_payload_template_path: null

@@ -14,6 +14,6 @@ with tempfile.TemporaryDirectory(prefix="csk-test-key-") as directory:
     subprocess.run(
         ["terraform", "test", "-no-color", "-test-directory=tests/ssh-override"],
         cwd=root,
-        env={**os.environ, "TF_VAR_test_key_file": str(key)},
+        env={**os.environ, "TF_VAR_bastion_ssh_private_key_file": str(key)},
         check=True,
     )

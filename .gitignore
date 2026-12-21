@@ -6,6 +6,8 @@ crash.*.log
 *.tfvars
 !terraform.tfvars.sample
 *.tfplan
+__pycache__/
+terraform-inputs.*.yaml
 generated/
 *-gcp-credentials.json
 *-csk-prerequisites.json

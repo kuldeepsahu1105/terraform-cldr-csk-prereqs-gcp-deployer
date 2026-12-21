@@ -37,6 +37,8 @@ output "firewall_rule_names" {
     try(google_compute_firewall.admin[0].name, null),
     try(google_compute_firewall.targeted_ingress[0].name, null),
     try(google_compute_firewall.bastion_targeted_ingress[0].name, null),
+    try(google_compute_firewall.bastion_http01[0].name, null),
+    try(google_compute_firewall.bastion_http[0].name, null),
     try(google_compute_firewall.iap_ssh[0].name, null),
   ])
 }
@@ -61,6 +63,8 @@ output "resource_names" {
       try(google_compute_firewall.admin[0].name, null),
       try(google_compute_firewall.targeted_ingress[0].name, null),
       try(google_compute_firewall.bastion_targeted_ingress[0].name, null),
+      try(google_compute_firewall.bastion_http01[0].name, null),
+      try(google_compute_firewall.bastion_http[0].name, null),
       try(google_compute_firewall.iap_ssh[0].name, null),
     ])
     routers                    = { for region, router in google_compute_router.this : region => router.name }

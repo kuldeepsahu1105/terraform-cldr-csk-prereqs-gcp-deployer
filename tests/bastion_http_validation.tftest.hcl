@@ -19,18 +19,38 @@ run "defaults_are_disabled" {
   }
 }
 
-run "reject_public_bastion_http01" {
+run "reject_http01_without_public_address" {
   command = plan
   variables {
+    bastion_http01_enabled   = true
+    bastion_assign_public_ip = false
+  }
+  expect_failures = [var.bastion_http01_enabled]
+}
+
+run "reject_http01_without_bastion" {
+  command = plan
+  variables {
+    enable_bastion         = false
     bastion_http01_enabled = true
   }
   expect_failures = [var.bastion_http01_enabled]
 }
 
-run "reject_trusted_bastion_http" {
+run "reject_trusted_http_without_sources" {
   command = plan
   variables {
     bastion_enable_http = true
+  }
+  expect_failures = [var.bastion_enable_http]
+}
+
+run "reject_trusted_http_without_bastion" {
+  command = plan
+  variables {
+    enable_bastion      = false
+    bastion_enable_http = true
+    admin_source_cidrs  = ["192.0.2.0/24"]
   }
   expect_failures = [var.bastion_enable_http]
 }

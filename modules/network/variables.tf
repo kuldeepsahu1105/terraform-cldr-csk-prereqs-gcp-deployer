@@ -53,8 +53,8 @@ variable "bastion_http01_enabled" {
   default  = false
   nullable = false
   validation {
-    condition     = !var.bastion_http01_enabled
-    error_message = "bastion_http01_enabled is not supported: exclusive bastion firewall targeting cannot be guaranteed."
+    condition     = !var.bastion_http01_enabled || (var.enable_bastion && var.bastion_assign_public_ip)
+    error_message = "bastion_http01_enabled requires enable_bastion and bastion_assign_public_ip."
   }
 }
 variable "bastion_enable_http" {
@@ -62,8 +62,8 @@ variable "bastion_enable_http" {
   default  = false
   nullable = false
   validation {
-    condition     = !var.bastion_enable_http
-    error_message = "bastion_enable_http is not supported: exclusive bastion firewall targeting cannot be guaranteed."
+    condition     = !var.bastion_enable_http || (var.enable_bastion && length(var.admin_source_cidrs) > 0)
+    error_message = "bastion_enable_http requires enable_bastion and nonempty restricted admin_source_cidrs."
   }
 }
 variable "enable_bastion_bootstrap" {

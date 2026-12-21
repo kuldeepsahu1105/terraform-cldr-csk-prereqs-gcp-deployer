@@ -6,6 +6,8 @@ on:
       - "**/*.tf"
       - "**/*.tftest.hcl"
       - "**/*.tfvars.sample"
+      - "terraform-inputs.yaml.sample"
+      - "Makefile"
       - "modules/**/*.sh"
       - "scripts/**"
       - "tests/**"

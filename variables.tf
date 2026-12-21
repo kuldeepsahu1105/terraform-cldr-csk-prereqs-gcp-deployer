@@ -290,24 +290,24 @@ variable "enable_bastion" {
 }
 
 variable "bastion_http01_enabled" {
-  description = "Reserved AWS-parity input. Enabling it is blocked until exclusive bastion firewall targeting can be enforced."
+  description = "Opt in to public IPv4 TCP 80 for bastion HTTP-01. Requires an enabled bastion with a public IPv4 address."
   type        = bool
   default     = false
   nullable    = false
   validation {
-    condition     = !var.bastion_http01_enabled
-    error_message = "bastion_http01_enabled is not supported: exclusive bastion firewall targeting cannot be guaranteed."
+    condition     = !var.bastion_http01_enabled || (var.enable_bastion && var.bastion_assign_public_ip)
+    error_message = "bastion_http01_enabled requires enable_bastion and bastion_assign_public_ip."
   }
 }
 
 variable "bastion_enable_http" {
-  description = "Reserved AWS-parity input. Enabling it is blocked until exclusive bastion firewall targeting can be enforced."
+  description = "Opt in to bastion TCP 80 from restricted admin_source_cidrs. Requires an enabled bastion and nonempty trusted CIDRs."
   type        = bool
   default     = false
   nullable    = false
   validation {
-    condition     = !var.bastion_enable_http
-    error_message = "bastion_enable_http is not supported: exclusive bastion firewall targeting cannot be guaranteed."
+    condition     = !var.bastion_enable_http || (var.enable_bastion && length(var.admin_source_cidrs) > 0)
+    error_message = "bastion_enable_http requires enable_bastion and nonempty restricted admin_source_cidrs."
   }
 }
 
