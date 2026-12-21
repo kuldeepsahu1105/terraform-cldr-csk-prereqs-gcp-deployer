@@ -89,9 +89,17 @@ DIMENSIONS = {
     "google_compute_instance": ("cpu", "memory", "boot_disk", "public_ipv4"),
     "google_compute_address": ("unused_ipv4",),
     "google_filestore_instance": ("capacity",),
-    "google_compute_router_nat": ("nat", "data_processed"),
+    "google_compute_router_nat": ("nat", "data_processed", "nat_public_ipv4"),
     "google_storage_bucket": ("storage", "class_a_operations", "class_b_operations"),
     "google_dns_managed_zone": ("zone", "queries"),
+}
+
+# Google documents these SKU IDs for Public NAT, rather than only describing
+# the Catalog category. See https://cloud.google.com/nat/pricing.
+PUBLIC_NAT_SKUS = {
+    "nat": "32E2-4EFC-EF9F",
+    "data_processed": "015F-5732-FFF0",
+    "nat_public_ipv4": "8515-9425-D2CE",
 }
 
 
@@ -138,7 +146,49 @@ def resources(document):
     return result, "planned" if planned else "deployed"
 
 
-def resource_summary(item):
+def machine_types(document):
+    if document is None:
+        return {}
+    require(isinstance(document, dict) and document.get("schema_version") == 1
+            and document.get("source") == "compute-machine-types", "unsupported machine-type envelope")
+    collected = timestamp(document.get("collected_at"))
+    require(collected <= now(), "machine-type collection is in the future")
+    records = document.get("records")
+    require(isinstance(records, list), "machine-type records must be a list")
+    result = {}
+    for record in records:
+        require(isinstance(record, dict) and isinstance(record.get("request"), dict)
+                and isinstance(record.get("response"), dict), "invalid machine-type record")
+        request, response = record["request"], record["response"]
+        require(set(request) == {"project", "zone", "machineType"}, "invalid machine-type request")
+        project = text(request.get("project"), "machine-type project")
+        zone = text(request.get("zone"), "machine-type zone")
+        name = text(request.get("machineType"), "machine-type name")
+        require(all(re.fullmatch(r"[A-Za-z0-9._-]+", value) for value in (project, zone, name)),
+                "invalid machine-type identity")
+        identity = (project, zone, name)
+        require(identity not in result, "duplicate machine-type record")
+        expected = f"projects/{project}/zones/{zone}/machineTypes/{name}"
+        link = response.get("selfLink")
+        require(response.get("kind") == "compute#machineType" and response.get("name") == name
+                and isinstance(link, str)
+                and link in (f"https://www.googleapis.com/compute/v1/{expected}",
+                             f"https://compute.googleapis.com/compute/v1/{expected}"),
+                "machine-type response identity mismatch")
+        zone_value = response.get("zone")
+        require(zone_value in (zone, f"https://www.googleapis.com/compute/v1/projects/{project}/zones/{zone}",
+                               f"https://compute.googleapis.com/compute/v1/projects/{project}/zones/{zone}"),
+                "machine-type response zone mismatch")
+        cpus, memory, shared = response.get("guestCpus"), response.get("memoryMb"), response.get("isSharedCpu")
+        require(isinstance(cpus, int) and not isinstance(cpus, bool) and cpus > 0
+                and isinstance(memory, int) and not isinstance(memory, bool) and memory > 0
+                and (shared is None or isinstance(shared, bool)), "invalid machine-type capacity")
+        result[identity] = {"guest_vcpus": cpus, "memory_mb": memory, "shared_cpu": shared,
+                            "source": "compute-machine-types", "collected_at": document["collected_at"]}
+    return result
+
+
+def resource_summary(item, machines):
     values, kind = item["values"], item["type"]
 
     def scalar(value):
@@ -154,6 +204,12 @@ def resource_summary(item):
         params = params[0] if isinstance(params, list) and len(params) == 1 and isinstance(params[0], dict) else {}
         summary.update(machine_type=scalar(values.get("machine_type")),
                        boot_disk_size_gib=scalar(params.get("size")), boot_disk_type=scalar(params.get("type")))
+        project, zone, machine = values.get("project"), values.get("zone"), values.get("machine_type")
+        if all(isinstance(value, str) for value in (project, zone, machine)):
+            identity = (project, zone, machine)
+            summary["machine_type_evidence"] = machines.get(identity)
+        else:
+            summary["machine_type_evidence"] = None
     elif kind == "google_filestore_instance":
         shares = values.get("file_shares")
         share = shares[0] if isinstance(shares, list) and len(shares) == 1 and isinstance(shares[0], dict) else {}
@@ -309,15 +365,101 @@ def price(binding, skus, currency, collected, estimate_period):
     return result, None
 
 
+def nat_binding(item, dimension, binding, skus):
+    require(binding.get("sku_match") == "public_nat" and item["type"] == "google_compute_router_nat"
+            and dimension in PUBLIC_NAT_SKUS, "public_nat SKU matching requires a supported Cloud NAT dimension")
+    require("sku" not in binding and "category" not in binding, "automatic NAT matching cannot override SKU/category")
+    if dimension == "nat":
+        require(binding.get("quantity_from") == "nat_vm_hours",
+                "Public NAT gateway SKU requires an explicit constant assigned-VM count")
+    expected_unit = "GiBy" if dimension == "data_processed" else "h"
+    require(binding.get("unit") == expected_unit, f"Public NAT {dimension} requires unit {expected_unit}")
+    values = item["values"]
+    if values.get("type") != "PUBLIC":
+        return None, "Public NAT type is unknown or not PUBLIC."
+    actual_region = values.get("region")
+    if not isinstance(actual_region, str) or not actual_region:
+        return None, "Public NAT region is unknown in inventory."
+    require(actual_region == binding.get("region"), "Public NAT region does not match the SKU binding")
+    matches = [(name, entry["sku"]) for name, entry in skus.items()
+               if entry["sku"].get("skuId") == PUBLIC_NAT_SKUS[dimension]]
+    require(len(matches) <= 1, "duplicate documented Public NAT SKU")
+    if not matches:
+        return None, "Documented Public NAT SKU is missing from the catalog."
+    name, sku = matches[0]
+    return {**binding, "sku": name, "category": sku.get("category")}, None
+
+
+def nat_address_ids(addresses):
+    if not isinstance(addresses, list):
+        return None
+    result = []
+    for address in addresses:
+        if not isinstance(address, str):
+            return None
+        match = re.fullmatch(
+            r"(?:https://(?:www\.googleapis\.com|compute\.googleapis\.com)/compute/v1/)?"
+            r"(projects/[A-Za-z0-9._-]+/regions/[A-Za-z0-9._-]+/addresses/[A-Za-z0-9._-]+)", address)
+        if not match:
+            return None
+        result.append(match[1])
+    return result
+
+
 def inventory_quantity(item, dimension, binding, config, items):
     source = binding.get("quantity_from")
-    require(source in ("inventory_capacity", "continuous_public_ipv4"), "unsupported quantity_from")
+    require(source in ("inventory_capacity", "continuous_public_ipv4", "nat_vm_hours", "nat_ip_hours"),
+            "unsupported quantity_from")
     require("quantity" not in binding, "quantity and quantity_from are mutually exclusive")
     start, end = period(config["period"])
     elapsed = end[0] - start[0]
     nanos = ((elapsed.days * 86400 + elapsed.seconds) * 1000000000 + end[1] - start[1])
     hours = Decimal(nanos) / Decimal(3600000000000)
     values, kind = item["values"], item["type"]
+    if source in ("nat_vm_hours", "nat_ip_hours"):
+        expected_dimension = "nat" if source == "nat_vm_hours" else "nat_public_ipv4"
+        require(kind == "google_compute_router_nat" and dimension == expected_dimension
+                and binding.get("sku_match") == "public_nat" and binding.get("unit") == "h",
+                f"{source} requires its documented Public NAT hourly SKU")
+        if values.get("type") != "PUBLIC":
+            return None, "Public NAT type is unknown or not PUBLIC."
+        if source == "nat_vm_hours":
+            count = binding.get("nat_vm_count")
+            require(isinstance(count, int) and not isinstance(count, bool) and count >= 0,
+                    "nat_vm_count must be a nonnegative integer")
+            if count >= 32:
+                return None, "Public NAT gateway cap requires unsupported capped-price evidence for 32 or more VMs."
+            return hours * count, None
+        if values.get("nat_ip_allocate_option") != "MANUAL_ONLY":
+            return None, "Public NAT IP count is unknown unless MANUAL_ONLY addresses are known."
+        if values.get("rules") != []:
+            return None, "NAT rules are nonempty or unknown."
+        addresses, draining = nat_address_ids(values.get("nat_ips")), nat_address_ids(values.get("drain_nat_ips"))
+        if addresses is None or not addresses or draining is None or draining:
+            return None, "Manual NAT IP addresses or draining state are unknown."
+        project, region = values.get("project"), values.get("region")
+        if not (isinstance(project, str) and project and isinstance(region, str) and region):
+            return None, "Public NAT project or region is unknown in inventory."
+        require(all(address.startswith(f"projects/{project}/regions/{region}/addresses/") for address in addresses),
+                "manual NAT IP project or region mismatch")
+        require(len(set(addresses)) == len(addresses), "duplicate NAT IP address")
+        for other in items:
+            if other["address"] == item["address"] or other["type"] != "google_compute_router_nat":
+                continue
+            other_values = other["values"]
+            if other_values.get("rules") != []:
+                return None, "Other NAT rule address ownership is unknown."
+            allocation = other_values.get("nat_ip_allocate_option")
+            if allocation == "MANUAL_ONLY":
+                other_ips = nat_address_ids(other_values.get("nat_ips"))
+                other_draining = nat_address_ids(other_values.get("drain_nat_ips"))
+                if other_ips is None or other_draining is None:
+                    return None, "Other manual NAT IP ownership is unknown."
+                require(not (set(addresses) & set(other_ips + other_draining)),
+                        "manual NAT IP belongs to multiple gateways")
+            elif allocation != "AUTO_ONLY":
+                return None, "Other NAT IP allocation is unknown."
+        return hours * len(addresses), None
     if source == "continuous_public_ipv4":
         require(kind == "google_compute_instance" and dimension == "public_ipv4" and binding.get("unit") == "h",
                 "continuous_public_ipv4 requires a VM public IPv4 hourly SKU")
@@ -328,12 +470,14 @@ def inventory_quantity(item, dimension, binding, config, items):
                 and isinstance(interfaces[0]["access_config"][0], dict)):
             return None, "Exactly one configured public IPv4 access configuration is not known."
         return hours, None
-    require(binding.get("unit") == "GiBy.mo", "inventory_capacity requires a GiBy.mo SKU")
+    require(binding.get("unit") in ("GiBy.mo", "GiBy.h"), "inventory_capacity requires GiBy.mo or GiBy.h")
     require((kind, dimension) in (("google_compute_instance", "boot_disk"),
                                   ("google_filestore_instance", "capacity")),
             "inventory_capacity supports only boot disks and Filestore capacity")
-    monthly_hours = number(config.get("monthly_hours"), "monthly_hours")
-    require(monthly_hours > 0, "monthly_hours must be positive")
+    monthly_hours = None
+    if binding["unit"] == "GiBy.mo":
+        monthly_hours = number(config.get("monthly_hours"), "monthly_hours")
+        require(monthly_hours > 0, "monthly_hours must be positive")
     if kind == "google_compute_instance":
         if any(other["type"] == "google_compute_disk" for other in items):
             return None, "Standalone disks in inventory prevent proving boot-disk uniqueness."
@@ -350,7 +494,7 @@ def inventory_quantity(item, dimension, binding, config, items):
         return None, "Provisioned capacity is unknown in inventory."
     capacity = number(capacity, "provisioned capacity")
     require(capacity > 0, "provisioned capacity must be positive")
-    return capacity * hours / monthly_hours, None
+    return capacity * hours / monthly_hours if monthly_hours is not None else capacity * hours, None
 
 
 def actuals(document, config, addresses):
@@ -416,13 +560,14 @@ def actuals(document, config, addresses):
             "reason": "Project-scoped export, not a finalized invoice; resource mappings are operator assertions."}
 
 
-def generate(inventory, prices, config, billing, hashes):
+def generate(inventory, prices, config, billing, hashes, machine_types_document=None):
     require(isinstance(config, dict) and config.get("schema_version") == 1, "unsupported config version")
     text(config.get("project_id"), "project ID")
     currency = config.get("currency")
     require(isinstance(currency, str) and re.fullmatch(r"[A-Z]{3}", currency), "invalid currency")
     estimate_period = period(config.get("period"))
     items, inventory_kind = resources(inventory)
+    machines = machine_types(machine_types_document)
     skus, collected = catalog(prices, currency)
     bindings = config.get("bindings", {})
     require(isinstance(bindings, dict), "bindings must be an object")
@@ -431,6 +576,9 @@ def generate(inventory, prices, config, billing, hashes):
     require(not (any(isinstance(value, dict) and "unused_ipv4" in value for value in bindings.values())
                  and any(isinstance(value, dict) and "public_ipv4" in value for value in bindings.values())),
             "cannot combine unused-address and VM public-IPv4 bindings without double-counting proof")
+    require(not (any(isinstance(value, dict) and "unused_ipv4" in value for value in bindings.values())
+                 and any(isinstance(value, dict) and "nat_public_ipv4" in value for value in bindings.values())),
+            "cannot combine unused-address and NAT public-IPv4 bindings without double-counting proof")
     lines = []
     for item in items:
         address, kind = item["address"], item["type"]
@@ -446,7 +594,8 @@ def generate(inventory, prices, config, billing, hashes):
                 require(isinstance(binding, dict), f"{address}: invalid binding")
                 require(set(binding) <= {"sku", "unit", "quantity", "quantity_from", "region", "category",
                                          "as_of", "assumption", "tier_scope_usage", "tier_scope_period",
-                                         "tier_scope_complete"}, f"{address}: unknown binding fields")
+                                         "tier_scope_complete", "sku_match", "nat_vm_count"},
+                        f"{address}: unknown binding fields")
                 if dimension == "unused_ipv4":
                     require(inventory_kind == "deployed" and item["values"].get("users") == [],
                             f"{address}: unused IPv4 requires deployed state with known empty users; "
@@ -458,7 +607,15 @@ def generate(inventory, prices, config, billing, hashes):
                 else:
                     quantity = number(binding.get("quantity"), "usage quantity")
                     quantity_reason = None
-                selected, price_reason = price(binding, skus, currency, collected, estimate_period)
+                resolved, resolve_reason = binding, None
+                if "sku_match" in binding:
+                    resolved, resolve_reason = nat_binding(item, dimension, binding, skus)
+                if resolved is None:
+                    selected, price_reason = None, resolve_reason
+                else:
+                    selected, price_reason = price(resolved, skus, currency, collected, estimate_period)
+                    if selected and "sku_match" in binding:
+                        selected["match_method"] = "documented_public_nat"
                 reason = quantity_reason or price_reason
                 line.update(quantity=str(quantity) if quantity is not None else None, unit=unit,
                             assumption=assumption, price=selected, reason=reason)
@@ -499,13 +656,14 @@ def generate(inventory, prices, config, billing, hashes):
             "metadata": {"generated_at": datetime.now(timezone.utc).isoformat(), "inventory_kind": inventory_kind,
                          "project_id": config["project_id"], "period": config["period"], "currency": currency,
                          "input_sha256": hashes},
-            "resources": [resource_summary(item) for item in items],
+            "resources": [resource_summary(item, machines) for item in items],
             "estimates": {"lines": lines, "priced_subtotal": str(sum(priced, Decimal(0))) if priced else None,
                           "groups": rollups, "complete_total": None},
             "coverage": {"priced_lines": len(priced), "unknown_lines": len(lines) - len(priced)},
             "actuals": actuals(billing, config, by_address),
             "warnings": ["Priced subtotal is incomplete and is not a quote or total; omitted costs are unknown.",
                          "SKU selection, resource association, units, region and usage are operator assertions.",
+                         "Machine-type guest capacity is not proof of billable CPU or memory quantities.",
                          "Rates are public snapshots, not negotiated prices; they may change during the period.",
                          "Group subtotals repeat leaf estimates and must not be added to them.",
                          "Billing exports may be delayed or revised; unmatched charges are not assumed zero.",
@@ -579,16 +737,18 @@ def main():
     parser.add_argument("--config", required=True, help="Operator assumptions and SKU bindings JSON")
     parser.add_argument("--prices", help="Recorded Cloud Billing Catalog JSON envelope")
     parser.add_argument("--billing", help="Recorded BigQuery billing export JSON envelope")
+    parser.add_argument("--machine-types", help="Recorded Compute Engine machineTypes.get JSON envelope")
     parser.add_argument("--output", required=True, help="Output base path (adds .json, .csv and .txt)")
     args = parser.parse_args()
     documents, hashes, paths = {}, {}, set()
-    for name in ("inventory", "config", "prices", "billing"):
+    for name in ("inventory", "config", "prices", "billing", "machine_types"):
         path = getattr(args, name)
         if path:
             paths.add(Path(path).resolve())
             documents[name], hashes[name] = read(path)
         else:
             documents[name] = None
+    documents["machine_types_document"] = documents.pop("machine_types")
     write_reports(args.output, render(generate(**documents, hashes=hashes)), paths)
 
 

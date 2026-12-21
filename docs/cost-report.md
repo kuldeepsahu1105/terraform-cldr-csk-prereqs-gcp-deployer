@@ -14,13 +14,14 @@ python3 scripts/cost_report.py \
   --inventory generated/inventory.json \
   --config generated/cost-config.json \
   --prices generated/catalog.json \
+  --machine-types generated/machine-types.json \
   --billing generated/billing.json \
   --output generated/cost-report
 ```
 
-Alternatively use `make cost-report PREFIX=example INVENTORY=generated/inventory.json COST_CONFIG=generated/cost-config.json PRICES=generated/catalog.json BILLING=generated/billing.json`. The default output base is `generated/<prefix>-cost-report-v1`; set `COST_REPORT_OUTPUT` to override it. Use `make test-cost-report` for focused offline tests.
+Alternatively use `make cost-report PREFIX=example INVENTORY=generated/inventory.json COST_CONFIG=generated/cost-config.json PRICES=generated/catalog.json MACHINE_TYPES=generated/machine-types.json BILLING=generated/billing.json`. The default output base is `generated/<prefix>-cost-report-v1`; set `COST_REPORT_OUTPUT` to override it. Use `make test-cost-report` for focused offline tests.
 
-Omit `--prices` or `--billing` if unavailable; estimates or actuals without evidence are unavailable, not zero. Rerunning replaces the three report files atomically per file; an output may not overwrite an input. On failure existing files may be stale; consume reports only after a successful exit. Inspect the JSON for provenance and input hashes. Inventory exports only selected resource IDs, types, locations and relevant machine, disk or storage attributes, not arbitrary Terraform values. Coverage counts lines rather than spend; unmodeled resources do not become free. Group rollups repeat leaf amounts and must not be added to them. CSV cells that could be interpreted as spreadsheet formulas are prefixed with an apostrophe; JSON retains the original values.
+Omit `--prices`, `--machine-types` or `--billing` if unavailable; estimates or actuals without evidence are unavailable, not zero. Rerunning replaces the three report files atomically per file; an output may not overwrite an input. On failure existing files may be stale; consume reports only after a successful exit. Inspect the JSON for provenance and input hashes. Inventory exports only selected resource IDs, types, locations and relevant machine, disk or storage attributes, not arbitrary Terraform values. Coverage counts lines rather than spend; unmodeled resources do not become free. Group rollups repeat leaf amounts and must not be added to them. CSV cells that could be interpreted as spreadsheet formulas are prefixed with an apostrophe; JSON retains the original values.
 
 ## Assumptions and pricing
 
@@ -58,13 +59,55 @@ Supported dimension names are:
 | `google_compute_instance` | `cpu`, `memory`, `boot_disk`, `public_ipv4` |
 | `google_compute_address` | `unused_ipv4` |
 | `google_filestore_instance` | `capacity` |
-| `google_compute_router_nat` | `nat`, `data_processed` |
+| `google_compute_router_nat` | `nat`, `data_processed`, `nat_public_ipv4` |
 | `google_storage_bucket` | `storage`, `class_a_operations`, `class_b_operations` |
 | `google_dns_managed_zone` | `zone`, `queries` |
 
 These are labels for operator-supplied amounts, not automatic SKU classification. A binding can still be wrong even if its category, currency, region and unit match the recorded API response: independently verify machine family, disk or Filestore tier, network tier, usage, aggregation, and SKU applicability. An attached reserved IP belongs in the VM's `public_ipv4` binding, not as another address charge. An `unused_ipv4` binding requires deployed state with known empty address `users` and cannot be combined with any VM `public_ipv4` binding. A plan or unknown attachment state is not treated as unused; state may also be stale and needs independent verification.
 
-As an alternative to an explicit `quantity`, specify `"quantity_from": "inventory_capacity"` for a VM `boot_disk` or Filestore `capacity` binding to a `GiBy.mo` SKU, and set top-level `"monthly_hours": "730"` or another independently chosen positive conversion assumption. Known provisioned GiB is multiplied by period hours and divided by `monthly_hours`, assuming unchanged capacity throughout the period. A standalone compute disk in the inventory makes the boot-disk quantity unknown to avoid duplicate ownership; unknown capacity is not replaced with a default. For a VM `public_ipv4` binding to an hourly `h` SKU, `"quantity_from": "continuous_public_ipv4"` uses period hours only if exactly one access configuration is known. Each binding still requires an `assumption` describing the continuous-period assumption and independent SKU verification. Neither method establishes actual utilization or resource creation/deletion times.
+As an alternative to an explicit `quantity`, specify `"quantity_from": "inventory_capacity"` for a VM `boot_disk` or Filestore `capacity` binding. For a `GiBy.h` SKU, known provisioned GiB is multiplied by period hours; for a `GiBy.mo` SKU, also set top-level `"monthly_hours": "730"` or another independently chosen positive conversion assumption, and the result is divided by that value. Both assume unchanged capacity throughout the period. A standalone compute disk in the inventory makes the boot-disk quantity unknown to avoid duplicate ownership; unknown capacity is not replaced with a default. For a VM `public_ipv4` binding to an hourly `h` SKU, `"quantity_from": "continuous_public_ipv4"` uses period hours only if exactly one access configuration is known. Each binding still requires an `assumption` describing the continuous-period assumption and independent SKU verification. Neither method establishes actual utilization or resource creation/deletion times.
+
+### Public NAT
+
+Google's [Public NAT pricing](https://cloud.google.com/nat/pricing) documents gateway-uptime, data-processing and external-address SKU IDs. As a limited alternative to specifying `sku` and `category`, use `"sku_match": "public_nat"` for a `google_compute_router_nat` dimension `nat`, `data_processed` or `nat_public_ipv4`. This selects only the corresponding documented SKU ID from the recorded complete Catalog response, and requires a known `PUBLIC` NAT type, matching known inventory region, the documented unit (`h` for uptime and IPs; `GiBy` for data), and all normal price, time and currency checks. These units are assumptions checked against the supplied response; a different or unavailable SKU/unit is not substituted.
+
+For uptime, `"quantity_from": "nat_vm_hours"` and an integer `"nat_vm_count"` multiply period hours by the **operator-asserted constant number of VMs with NAT assignments**, not the number of VMs in Terraform. Counts of 32 or more remain unknown: Google's documented cap and its published table do not give consistent arithmetic at the boundary. For IPs, `"quantity_from": "nat_ip_hours"` uses the count of uniquely assigned `MANUAL_ONLY` regional IPs only if the addresses, project, region, empty drain list and empty NAT rules are known, and no other inventory gateway can have ambiguous or duplicate ownership. The operator must verify that the same assignments and eligibility persist through the estimate period. Rule-based, draining and automatic allocations are unknown; this repository uses `AUTO_ONLY`, whose [address count changes dynamically](https://cloud.google.com/nat/docs/ports-and-addresses). No `unused_ipv4` address binding may be combined with any NAT IP binding. Data processing requires an explicit GiB quantity. Egress and logging are additional, unmodeled charges.
+
+Example fragment, using synthetic usage and the correct Terraform address from the inventory:
+
+```json
+"module.network.google_compute_router_nat.this[\"us-central1\"]": {
+  "nat": {
+    "sku_match": "public_nat", "unit": "h", "region": "us-central1",
+    "quantity_from": "nat_vm_hours", "nat_vm_count": 2,
+    "as_of": "2025-02-03T00:00:00Z",
+    "assumption": "Two assigned VMs continuously throughout this estimate period"
+  }
+}
+```
+
+### Optional machine-type evidence
+
+An optional `--machine-types` file contains recorded [Compute Engine `machineTypes.get`](https://cloud.google.com/compute/docs/reference/rest/v1/machineTypes/get) responses; the caller must have `compute.machineTypes.get` and an appropriate read scope. It is not fetched by this script. For each inventory VM, a response is matched only when the request's exact project, zone and machine type match the known Terraform values and the response's identity and self-link match that request. The JSON inventory then reports `machine_type_evidence` with guest vCPUs, the API's `memoryMb` value, its shared-core flag (or null if omitted), and collection time. An absent or mismatched inventory identity yields null. The response and request remain operator-supplied assertions, not authenticated evidence.
+
+The envelope below illustrates the shape only; replace the entire response with an actual recorded response. Do not treat hardware fields as billable quantities or prices: in particular, Google's [shared-core machine types](https://cloud.google.com/compute/docs/machine-types#sharedcore) can burst and their guest vCPU count does not establish a CPU SKU or charge. CPU/RAM estimates still require an independently verified SKU and quantity.
+
+```json
+{
+  "schema_version": 1,
+  "source": "compute-machine-types",
+  "collected_at": "2025-02-03T00:00:00Z",
+  "records": [{
+    "request": {"project": "PROJECT_ID", "zone": "us-central1-a", "machineType": "e2-medium"},
+    "response": {
+      "kind": "compute#machineType", "name": "e2-medium",
+      "zone": "us-central1-a",
+      "selfLink": "https://www.googleapis.com/compute/v1/projects/PROJECT_ID/zones/us-central1-a/machineTypes/e2-medium",
+      "guestCpus": 2, "memoryMb": 4096, "isSharedCpu": true
+    }
+  }]
+}
+```
 
 Record complete pages from the [Cloud Billing Catalog `services.skus.list` API](https://cloud.google.com/billing/docs/reference/rest/v1/services.skus/list). Use either a latest-price request with `currencyCode`, or a historical request with exactly `currencyCode`, `startTime` and `endTime` (plus `pageToken` for later pages); do not filter SKUs. The envelope records the request, every raw response, and collection time; `pageToken` is absent or empty on the first page, and is the previous response's `nextPageToken` on subsequent pages. Include every page until the response's `nextPageToken` is empty. Repeat for each service, with unique parents.
 
@@ -153,12 +196,12 @@ The comparison uses AWS prerequisites `0c46cbf3dc156a94674f7ea9859dfaa28297e360`
 |---|---|---|---|
 | Saved inventory, recorded public prices, JSON/CSV/TXT, incomplete subtotal, separate billed data | Supported | Supported | Supported |
 | Live price/API collection, finalized invoice, complete deployment cost | Not provided by offline report | Not provided | Not provided |
-| Inventory-derived quantities | EC2, disks, NAT, IPv4; variable usage is explicit | VM, disk, gateway, IPv4; variable usage is explicit | Boot-disk and Filestore capacity plus one VM public IPv4 when known; VM CPU/RAM, NAT and other usage need explicit quantities |
-| SKU applicability | Exact supported product/attribute/unit bindings | Exact supported service/product/meter/unit bindings | Region, category, unit and SKU are checked against the response, but applicability to the particular machine, tier or resource must be verified by the operator |
+| Inventory-derived quantities | EC2, disks, NAT, IPv4; variable usage is explicit | VM, disk, gateway, IPv4; variable usage is explicit | Boot-disk and Filestore capacity, one VM public IPv4, and restricted manual NAT IP hours when known; NAT VM count is an explicit assumption and VM CPU/RAM require explicit quantities |
+| SKU applicability | Exact supported product/attribute/unit bindings | Exact supported service/product/meter/unit bindings | The documented Public NAT SKU subset can be matched; other applicability to the particular machine, tier or resource must be verified by the operator |
 | Tiered prices | Restricted first-tier Route 53 case | Restricted first-tier cases with declared scope | Restricted first-tier cases with declared complete upper-bound scope; no multi-tier allocation |
 | Historical evidence | Effective-date checks on recorded prices | Effective-date checks on recorded prices | Recorded Catalog historical requests within one Pacific month, with full interval coverage and no observed change |
 | Billing scope | Recorded Cost Explorer subtotal; not resource attribution | Recorded resource-group subtotal; not resource attribution | Project export, optional operator-asserted exact resource-ID matches plus unmatched charges |
 
-AWS additionally emits detailed grouped rollups and more automatic hardware/network characteristics; GCP provides simpler groups and selected inventory details. Azure supports some tier-specific DNS/storage and its own Bastion gateway dimensions; GCP covers its own VM/Filestore/NAT/storage/DNS dimensions via explicit SKU bindings, not Azure service equivalence. GCP does not yet verify predefined machine-series-to-CPU/RAM SKUs or derive NAT gateway/VM-hour pricing and provider-specific zone/query units. That requires authoritative machine-type, network and SKU/tier mappings plus usage evidence; guessing from generic Catalog categories would risk a false estimate.
+AWS additionally emits detailed grouped rollups and more automatic hardware/network characteristics; GCP provides simpler groups and selected inventory details, optionally including recorded machine-type hardware attributes. Azure supports some tier-specific DNS/storage and its own Bastion gateway dimensions; GCP covers its own VM/Filestore/NAT/storage/DNS dimensions via SKU bindings, not Azure service equivalence. GCP does not verify predefined machine-series-to-CPU/RAM SKU applicability or derive billable VM CPU/RAM quantities or provider-specific DNS zone/query units. Hardware metadata alone does not establish these billing rules; authoritative SKU mappings and usage evidence are still required. Google Catalog calls without authorization returned HTTP 403 during development, so these paths have not been verified against a live authenticated response.
 
-No network calls, automatic SKU discovery/classification, complete cost total, invoice reconciliation or automatic billing-resource-ID discovery are provided. NAT VM/address tiers, data transfer, storage and DNS costs are priced only with applicable operator-supplied SKU/usage bindings; logs, egress, licenses and other service charges are not individually modeled. Taxes, adjustments, discounts and committed-use effects appear only to the extent present in the supplied export. The listed differences prevent a claim of full cost parity.
+No network calls, general automatic SKU discovery/classification, complete cost total, invoice reconciliation or automatic billing-resource-ID discovery are provided. Outside the documented Public NAT SKU subset, data transfer, storage and DNS costs require applicable operator-supplied SKU/usage bindings; logs, egress, licenses and other service charges are not individually modeled. Taxes, adjustments, discounts and committed-use effects appear only to the extent present in the supplied export. The listed differences prevent a claim of full cost parity.

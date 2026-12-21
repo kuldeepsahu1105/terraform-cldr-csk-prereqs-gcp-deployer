@@ -22,6 +22,7 @@ CATEGORY = {"serviceDisplayName": "Compute Engine", "resourceFamily": "Compute",
             "resourceGroup": "CPU", "usageType": "OnDemand"}
 VM = "module.network.google_compute_instance.bastion[0]"
 IP = "module.network.google_compute_address.bastion[0]"
+NAT = 'module.network.google_compute_router_nat.this["us-central1"]'
 
 
 def resource(address, kind, values=None):
@@ -67,6 +68,17 @@ def billing():
             "billing_account_id": "account-a", "currency": "USD", "period": PERIOD, "complete": True,
             "collected_at": SNAPSHOT, "rows": [row("3.10", "-0.40", "//compute/instance"),
                                                 row("2.00", "0", "//other")]}
+
+
+def machine_types():
+    name = "e2-medium"
+    zone = "us-central1-a"
+    base = f"https://www.googleapis.com/compute/v1/projects/project-a/zones/{zone}"
+    return {"schema_version": 1, "source": "compute-machine-types", "collected_at": SNAPSHOT,
+            "records": [{"request": {"project": "project-a", "zone": zone, "machineType": name},
+                         "response": {"kind": "compute#machineType", "name": name, "zone": base,
+                                      "selfLink": f"{base}/machineTypes/{name}", "guestCpus": 2,
+                                      "memoryMb": 4096, "isSharedCpu": True}}]}
 
 
 def report(inv=None, prices=None, cfg=None, billed=None):
@@ -203,6 +215,158 @@ class CostReportTests(unittest.TestCase):
                     if line["dimension"] == "boot_disk")
         self.assertIsNone(line["amount"])
         self.assertIn("uniqueness", line["reason"])
+
+    def test_inventory_capacity_supports_hourly_catalog_units(self):
+        inv, cfg, prices = inventory(), config(), catalog()
+        resources = inv["planned_values"]["root_module"]["child_modules"][0]["resources"]
+        resources[0]["values"] = {"boot_disk": [{"initialize_params": [{"size": 20}]}]}
+        share = "module.filestore.google_filestore_instance.this[0]"
+        resources.append(resource(share, "google_filestore_instance", {"file_shares": [{"capacity_gb": 1024}]}))
+        binding = cfg["bindings"][VM].pop("cpu")
+        binding.pop("quantity")
+        binding.update(quantity_from="inventory_capacity", unit="GiBy.h")
+        cfg["bindings"][VM]["boot_disk"] = binding
+        cfg["bindings"][share] = {"capacity": copy.deepcopy(binding)}
+        prices["services"][0]["pages"][0]["response"]["skus"][0]["pricingInfo"][0]["pricingExpression"]["usageUnit"] = "GiBy.h"
+        lines = {(line["address"], line["dimension"]): line for line in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]}
+        self.assertEqual(lines[(VM, "boot_disk")]["quantity"], str(20 * 744))
+        self.assertEqual(lines[(share, "capacity")]["quantity"], str(1024 * 744))
+
+    def nat_scenario(self, dimension, sku_id):
+        inv, cfg, prices = inventory(), config(), catalog()
+        inv["planned_values"]["root_module"]["child_modules"][0]["resources"].append(
+            resource(NAT, "google_compute_router_nat",
+                     {"type": "PUBLIC", "project": "project-a", "region": "us-central1",
+                      "nat_ip_allocate_option": "MANUAL_ONLY",
+                      "nat_ips": ["projects/project-a/regions/us-central1/addresses/nat-a"], "drain_nat_ips": [],
+                      "rules": []}))
+        sku = prices["services"][0]["pages"][0]["response"]["skus"][0]
+        sku["skuId"], sku["name"] = sku_id, f"services/ABCD/skus/{sku_id}"
+        sku["description"] = "Synthetic Public NAT SKU"
+        unit = "GiBy" if dimension == "data_processed" else "h"
+        sku["pricingInfo"][0]["pricingExpression"]["usageUnit"] = unit
+        cfg["bindings"] = {NAT: {dimension: {"sku_match": "public_nat", "unit": unit,
+                                             "region": "us-central1", "as_of": SNAPSHOT,
+                                             "assumption": "Synthetic test usage"}}}
+        return inv, cfg, prices
+
+    def test_documented_nat_gateway_sku_and_vm_hours(self):
+        inv, cfg, prices = self.nat_scenario("nat", "32E2-4EFC-EF9F")
+        binding = cfg["bindings"][NAT]["nat"]
+        binding.update(quantity_from="nat_vm_hours", nat_vm_count=2)
+        line = next(line for line in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if line["address"] == NAT and line["dimension"] == "nat")
+        self.assertEqual(line["quantity"], "1488")
+        self.assertEqual(line["amount"], "186.000")
+        self.assertEqual(line["price"]["match_method"], "documented_public_nat")
+        binding["nat_vm_count"] = 32
+        line = next(line for line in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if line["address"] == NAT and line["dimension"] == "nat")
+        self.assertIsNone(line["amount"])
+        self.assertIn("cap", line["reason"])
+        binding["nat_vm_count"] = 1
+        nat = inv["planned_values"]["root_module"]["child_modules"][0]["resources"][-1]
+        nat["values"]["type"] = None
+        line = next(line for line in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if line["address"] == NAT and line["dimension"] == "nat")
+        self.assertIsNone(line["amount"])
+
+    def test_documented_nat_data_and_missing_sku(self):
+        inv, cfg, prices = self.nat_scenario("data_processed", "015F-5732-FFF0")
+        cfg["bindings"][NAT]["data_processed"]["quantity"] = "12"
+        line = next(line for line in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if line["address"] == NAT and line["dimension"] == "data_processed")
+        self.assertEqual(line["amount"], "1.500")
+        sku = prices["services"][0]["pages"][0]["response"]["skus"][0]
+        sku["skuId"], sku["name"] = "unrelated", "services/ABCD/skus/unrelated"
+        line = next(line for line in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if line["address"] == NAT and line["dimension"] == "data_processed")
+        self.assertIsNone(line["amount"])
+        self.assertIn("missing", line["reason"])
+
+    def test_nat_manual_address_hours_require_known_unique_ownership(self):
+        inv, cfg, prices = self.nat_scenario("nat_public_ipv4", "8515-9425-D2CE")
+        cfg["bindings"][NAT]["nat_public_ipv4"]["quantity_from"] = "nat_ip_hours"
+        line = next(line for line in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if line["address"] == NAT and line["dimension"] == "nat_public_ipv4")
+        self.assertEqual(line["quantity"], "744")
+        resources = inv["planned_values"]["root_module"]["child_modules"][0]["resources"]
+        nat = resources[-1]
+        duplicate = copy.deepcopy(nat)
+        duplicate["address"] = "module.network.google_compute_router_nat.duplicate"
+        duplicate["values"]["nat_ips"] = ["https://www.googleapis.com/compute/v1/projects/project-a/regions/us-central1/addresses/nat-a"]
+        resources.append(duplicate)
+        with self.assertRaises(cost.ReportError):
+            report(inv=inv, prices=prices, cfg=cfg)
+        duplicate["values"]["rules"] = None
+        line = next(line for line in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if line["address"] == NAT and line["dimension"] == "nat_public_ipv4")
+        self.assertIsNone(line["amount"])
+        resources.pop()
+        cfg["bindings"][IP] = {"unused_ipv4": {}}
+        with self.assertRaises(cost.ReportError):
+            report(inv=inv, prices=prices, cfg=cfg)
+        del cfg["bindings"][IP]
+        nat["values"]["nat_ip_allocate_option"] = "AUTO_ONLY"
+        line = next(line for line in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if line["address"] == NAT and line["dimension"] == "nat_public_ipv4")
+        self.assertIsNone(line["amount"])
+        nat["values"]["nat_ip_allocate_option"] = "MANUAL_ONLY"
+        nat["values"]["drain_nat_ips"] = None
+        line = next(line for line in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if line["address"] == NAT and line["dimension"] == "nat_public_ipv4")
+        self.assertIsNone(line["amount"])
+        nat["values"]["drain_nat_ips"] = []
+        nat["values"]["rules"] = [{"action": [{"source_nat_active_ips": ["unknown"]}]}]
+        line = next(line for line in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if line["address"] == NAT and line["dimension"] == "nat_public_ipv4")
+        self.assertIsNone(line["amount"])
+        nat["values"]["rules"] = None
+        line = next(line for line in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if line["address"] == NAT and line["dimension"] == "nat_public_ipv4")
+        self.assertIsNone(line["amount"])
+
+    def test_nat_auto_matching_rejects_bad_region_and_units(self):
+        inv, cfg, prices = self.nat_scenario("data_processed", "015F-5732-FFF0")
+        binding = cfg["bindings"][NAT]["data_processed"]
+        binding["quantity"] = "1"
+        binding["region"] = "europe-west1"
+        with self.assertRaises(cost.ReportError):
+            report(inv=inv, prices=prices, cfg=cfg)
+        binding["region"] = "us-central1"
+        binding["unit"] = "h"
+        with self.assertRaises(cost.ReportError):
+            report(inv=inv, prices=prices, cfg=cfg)
+
+    def test_machine_type_evidence_is_matched_but_not_billed_cpu(self):
+        inv = inventory()
+        vm = inv["planned_values"]["root_module"]["child_modules"][0]["resources"][0]
+        vm["values"] = {"machine_type": "e2-medium", "project": "project-a", "zone": "us-central1-a"}
+        cfg = config()
+        cfg["bindings"] = {}
+        result = cost.generate(inv, catalog(), cfg, None, {}, machine_types())
+        summary = next(item for item in result["resources"] if item["address"] == VM)
+        self.assertEqual(summary["machine_type_evidence"]["guest_vcpus"], 2)
+        self.assertEqual(summary["machine_type_evidence"]["memory_mb"], 4096)
+        self.assertTrue(summary["machine_type_evidence"]["shared_cpu"])
+        self.assertIsNone(next(line for line in result["estimates"]["lines"] if line["dimension"] == "cpu")["amount"])
+        vm["values"]["zone"] = "us-east1-b"
+        result = cost.generate(inv, catalog(), cfg, None, {}, machine_types())
+        self.assertIsNone(next(item for item in result["resources"] if item["address"] == VM)["machine_type_evidence"])
+
+    def test_machine_type_evidence_rejects_mismatches_and_duplicates(self):
+        machine = machine_types()
+        machine["records"][0]["response"]["name"] = "e2-small"
+        with self.assertRaises(cost.ReportError):
+            cost.generate(inventory(), catalog(), config(), None, {}, machine)
+        machine = machine_types()
+        machine["records"].append(copy.deepcopy(machine["records"][0]))
+        with self.assertRaises(cost.ReportError):
+            cost.generate(inventory(), catalog(), config(), None, {}, machine)
+        machine = machine_types()
+        machine["records"][0]["response"]["guestCpus"] = 0
+        with self.assertRaises(cost.ReportError):
+            cost.generate(inventory(), catalog(), config(), None, {}, machine)
 
     def test_rejects_mismatched_unit_region_category_and_time(self):
         for field, value in (("unit", "GiBy"), ("region", "europe-west1"),
@@ -360,14 +524,18 @@ class CostReportTests(unittest.TestCase):
     def test_cli_writes_all_formats_reruns_and_preserves_input(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name, value in (("inventory", inventory()), ("config", config()), ("prices", catalog())):
+            for name, value in (("inventory", inventory()), ("config", config()), ("prices", catalog()),
+                                ("machine-types", machine_types())):
                 (root / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
             cmd = [sys.executable, str(ROOT / "scripts/cost_report.py"), "--inventory", str(root / "inventory.json"),
                    "--config", str(root / "config.json"), "--prices", str(root / "prices.json"),
+                   "--machine-types", str(root / "machine-types.json"),
                    "--output", str(root / "report")]
             for _ in range(2):
                 subprocess.run(cmd, check=True, capture_output=True, text=True)
-                self.assertEqual(json.loads((root / "report.json").read_text())["estimates"]["priced_subtotal"], "1.250")
+                output = json.loads((root / "report.json").read_text())
+                self.assertEqual(output["estimates"]["priced_subtotal"], "1.250")
+                self.assertIn("machine_types", output["metadata"]["input_sha256"])
                 self.assertIn("inventory", (root / "report.csv").read_text())
                 self.assertIn("incomplete", (root / "report.txt").read_text())
             original = (root / "inventory.json").read_bytes()
@@ -379,13 +547,17 @@ class CostReportTests(unittest.TestCase):
     def test_make_cost_report(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name, value in (("inventory", inventory()), ("config", config()), ("prices", catalog())):
+            for name, value in (("inventory", inventory()), ("config", config()), ("prices", catalog()),
+                                ("machine-types", machine_types())):
                 (root / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
             env = dict(os.environ, PREFIX="example", INVENTORY=str(root / "inventory.json"),
                        COST_CONFIG=str(root / "config.json"), PRICES=str(root / "prices.json"), BILLING="",
+                       MACHINE_TYPES=str(root / "machine-types.json"),
                        COST_REPORT_OUTPUT=str(root / "report"))
             subprocess.run(["make", "cost-report"], cwd=ROOT, env=env, check=True, capture_output=True, text=True)
-            self.assertEqual(json.loads((root / "report.json").read_text())["estimates"]["priced_subtotal"], "1.250")
+            output = json.loads((root / "report.json").read_text())
+            self.assertEqual(output["estimates"]["priced_subtotal"], "1.250")
+            self.assertIn("machine_types", output["metadata"]["input_sha256"])
             env["PREFIX"] = "../bad"
             self.assertNotEqual(subprocess.run(["make", "cost-report"], cwd=ROOT, env=env,
                                                capture_output=True).returncode, 0)
