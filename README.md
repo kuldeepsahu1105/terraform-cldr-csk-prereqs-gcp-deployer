@@ -1,57 +1,27 @@
-# Google Cloud prerequisites for CSK, CCF & AWC
+# Google Cloud prerequisites
 
-Prepare GCP networking, access, storage and DNS with Terraform. This deployer does **not** install CSK, CCF or AWC.
+Prepare networking, bastion access, storage and DNS for **CSK → CCF → AWC**. This repository does not install those products.
 
-## 🧭 Before you begin
+**Start here:** [Prerequisites](#-before-you-start) · [Sign in](#-1-sign-in) · [Configure](#-2-configure) · [Deploy](#-3-validate-plan-and-apply) · [Cloudera docs](#-cloudera-references)
 
-- **Tools:** Terraform `>= 1.9.0, < 2.0.0`, Google Cloud CLI and an authorized GCP identity.
-- **Inputs:** a project, region, deployment prefix, approved subnet CIDRs, restricted SSH CIDR and an owned DNS domain.
-- **State:** configure an encrypted, access-controlled backend with locking before a live plan. State and saved plans can contain secrets.
-- **Cost:** defaults include Cloud NAT, a public bastion, GCS, Filestore and DNS. Filestore is separately billed; its default BASIC_HDD minimum is 1024 GiB.
-- **Secrets:** the default creates a service-account key and local credential bundle. For keyless operation, disable both and configure approved workload identity access where supported.
+## 🧭 Before you start
 
-> **Existing deployment?** Preserve its inputs, backend and workspace. Review [upgrade, DNS and bastion migration guidance](docs/gcp-detailed-reference.md#platform-parity-and-limitations) before planning; defaults may differ from earlier versions.
+| You need | Check |
+|---|---|
+| Tools | Terraform `>= 1.9.0, < 2.0.0` and Google Cloud CLI |
+| GCP | An authorized identity, project, region and approved subnet CIDRs |
+| Access & DNS | A restricted SSH CIDR, owned DNS domain and delegation plan |
+| State | An encrypted, access-controlled backend with locking; state and plans can contain secrets |
 
-## 🛠️ 1. Configure
+> [!IMPORTANT]
+> Defaults create a public bastion, NAT, GCS, Filestore, DNS, a service-account key and a local credential bundle. Filestore is separately billed (default BASIC_HDD minimum: 1024 GiB). Review access, costs and credential choices before planning.
 
-Choose **one** input format. For a **new** environment only, prepare HCL:
+> [!CAUTION]
+> For an existing deployment, preserve its inputs, backend and workspace. Review [upgrade and bastion migration guidance](docs/gcp-detailed-reference.md#platform-parity-and-limitations); never approve unexpected bastion updates, replacement or deletion.
 
-```bash
-cp -i terraform.tfvars.sample terraform.tfvars
-chmod 600 terraform.tfvars
-```
+## 🔐 1. Sign in
 
-Or prepare YAML for the `make` saved-plan workflow:
-
-```bash
-cp -i terraform-inputs.yaml.sample terraform-inputs.awcdev.yaml
-chmod 600 terraform-inputs.awcdev.yaml
-```
-
-Edit the chosen file:
-
-- Set `project_id`, `region`, `prefix` and non-overlapping subnet CIDRs. The prefix identifies this deployment in resource names; it is not the project ID or Terraform workspace. Choose a unique, stable prefix and retain it on reruns.
-- Replace `<TRUSTED_SSH_CIDR>` with a restricted operator CIDR, or disable direct admin ingress.
-- Set `ccf_dns_base_domain` and the parent delegation inputs, or explicitly disable the DNS features you will not use.
-- Review bastion, NAT, storage, Filestore, identity and credential options before applying.
-
-For example, in the copied YAML (replace all values with your own):
-
-```yaml
-project_id: "my-project"
-region: "us-central1"
-prefix: "awcdev"
-admin_source_cidrs: ["203.0.113.0/24"] # Example only; use your trusted CIDR.
-ccf_dns_base_domain: "example.com"      # Use a domain you own.
-```
-
-`awcdev` is an example, not a required prefix. The copied sample defaults to `cldr-csk`; change it to your chosen prefix. If using the same parent domain across clouds, choose distinct prefixes or coordinate shared DNS ownership. These are only selected fields; complete the DNS delegation and remaining settings in the sample.
-
-Use the [input checklist](docs/README-full-reference.md#before-running-edit-and-verify-inputs) for create/reuse, DNS and credential requirements.
-
-## 🔐 2. Authenticate
-
-For local Terraform authentication, sign in to the CLI and list accessible projects:
+List projects available to your CLI identity:
 
 ```bash
 gcloud auth login
@@ -59,111 +29,121 @@ gcloud auth list
 gcloud projects list --format='table(projectId,name)'
 ```
 
-Then create separate Application Default Credentials for Terraform. Replace `MY_PROJECT` with an approved quota project on which your identity has quota-project permissions:
+Terraform uses **separate Application Default Credentials**. Replace `MY_PROJECT` with an approved quota project:
 
 ```bash
 gcloud auth application-default login
 gcloud auth application-default set-quota-project MY_PROJECT
 ```
 
-CLI login alone does not configure Terraform's ADC. Set the target `project_id` in your chosen input file. For CI, prefer Workload Identity Federation and service-account impersonation.
+The default Route 53 delegation also needs explicit AWS access key and secret inputs; AWS CLI login alone is not enough. See [DNS credentials and ownership](docs/gcp-detailed-reference.md#ccf-dns-zones-and-delegation). For CI, prefer [workload identity federation](docs/README-full-reference.md#authentication-environment-and-secrets).
 
-The default Route 53 parent delegation also requires explicit AWS access key and secret inputs; AWS CLI login alone does not supply these Terraform variables. Retrieve them through an approved secret channel, or disable delegation if it is managed separately. See [DNS credentials and ownership](docs/gcp-detailed-reference.md#ccf-dns-zones-and-delegation) and [authentication and secret handling](docs/README-full-reference.md#authentication-environment-and-secrets).
+## 📝 2. Configure
 
-## 📋 3. Validate and plan
+Choose **one** input format for a new environment; do not overwrite existing inputs.
 
-Run from the repository root. Validate with **Make**:
+| Workflow | Prepare inputs |
+|---|---|
+| Terraform / HCL | `cp -i terraform.tfvars.sample terraform.tfvars && chmod 600 terraform.tfvars` |
+| Make / YAML | `cp -i terraform-inputs.yaml.sample terraform-inputs.awcdev.yaml && chmod 600 terraform-inputs.awcdev.yaml` |
 
-```bash
-make validate
-make safety
+Edit your chosen file: set the project, region, prefix, subnet CIDRs, restricted SSH CIDR and owned DNS domain; review delegation, bastion, storage and credentials. See the [complete input checklist](docs/README-full-reference.md#before-running-edit-and-verify-inputs).
+
+Example YAML excerpt — replace these values and complete the remaining sample:
+
+```yaml
+project_id: "my-project"
+region: "us-central1"
+prefix: "awcdev"
+admin_source_cidrs: ["203.0.113.0/24"] # Replace with your trusted CIDR.
+ccf_dns_base_domain: "example.com"      # Replace with a domain you own.
 ```
 
-Or use **Terraform** and the safety script directly:
+`awcdev` is an example deployment identifier, not a project or workspace. The sample defaults to `cldr-csk`: choose a unique, stable prefix and keep it for reruns. If clouds share a parent domain, use distinct prefixes or coordinate DNS ownership.
+
+## 🚀 3. Validate, plan and apply
+
+Run from the repository root. **Make** and direct **Terraform** validation are equivalent:
 
 ```bash
+# Make
+make validate
+make safety
+
+# OR Terraform
 terraform init -backend=false
 terraform fmt -check -recursive
 terraform validate
 ./scripts/check-sensitive-artifacts.sh
 ```
 
-Both validation paths use backend-free initialization; neither configures protected state. Configure the intended backend and select the **existing** workspace before planning:
+Both use backend-free initialization. Configure the protected backend, then initialize and check the **existing** workspace before either deployment path:
 
 ```bash
 terraform init
 terraform workspace show
 ```
 
-`make init` is backend-free and is not a substitute for this live backend initialization.
+`make init` is backend-free; it does not replace live backend initialization.
 
-For HCL inputs, create a saved plan with **Terraform**:
+### Option A — HCL inputs
+
+Use Terraform to review and apply the **same saved plan**:
 
 ```bash
 terraform plan -out=reviewed.tfplan
 terraform show reviewed.tfplan
+# Only after approval:
+terraform apply reviewed.tfplan
 ```
 
-Or preview with **Make**:
+Or, with `YAML_CONFIG` and `PLAN_FILE` unset, use Make:
 
 ```bash
 make plan
+# Review and approve the new plan displayed by:
+make apply
 ```
 
-With `YAML_CONFIG` and `PLAN_FILE` unset, `make plan` does not save a plan. `make apply` below creates a fresh plan for review instead of applying this preview.
+`make plan` is a preview; `make apply` creates a **new plan**. Review that new plan before approving it.
 
-For YAML, first migrate and safely store any `terraform.tfvars`, `terraform.tfvars.json` and `*.auto.tfvars[.json]` outside the root; the wrapper rejects them. Unset `TF_CLI_ARGS`, `TF_CLI_ARGS_show`, `TF_CLI_ARGS_plan` and `TF_CLI_ARGS_apply`. Replace the example prefix and workspace with the YAML prefix and the **already selected** workspace:
+### Option B — YAML inputs
+
+First migrate and safely store any `terraform.tfvars`, `terraform.tfvars.json` and `*.auto.tfvars[.json]` outside the root. Unset `TF_CLI_ARGS`, `TF_CLI_ARGS_show`, `TF_CLI_ARGS_plan` and `TF_CLI_ARGS_apply`. Replace the example prefix and workspace with the YAML prefix and the **already selected** workspace:
 
 ```bash
 make plan PREFIX=awcdev WORKSPACE=default YAML_CONFIG=terraform-inputs.awcdev.yaml PLAN_FILE=reviewed.tfplan
 terraform show reviewed.tfplan
-```
-
-Use a new plan filename for each run. Keep its `.binding.json` file with the plan. Terraform does not accept YAML directly as a variable file; use HCL for the direct Terraform path or the Make wrapper for YAML and its bastion and plan-binding checks. See [YAML preparation and saved-plan details](docs/gcp-detailed-reference.md#alternative-yaml-saved-plan-workflow).
-
-Review the project, workspace, costs, ingress, DNS ownership, credentials and every proposed change. Stop on errors or failed-check warnings. Never approve unexpected bastion updates, replacement or deletion. Protect the saved plan.
-
-## ✅ 4. Apply and verify
-
-After explicit approval, apply an **HCL saved plan** with Terraform:
-
-```bash
-terraform apply reviewed.tfplan
-```
-
-Or use Make with HCL inputs and `YAML_CONFIG` and `PLAN_FILE` unset; it creates a **new** plan that must be reviewed and approved:
-
-```bash
-make apply
-```
-
-For a YAML saved plan, use the Make wrapper to preserve its safety checks:
-
-```bash
+# Only after approval:
 make apply PREFIX=awcdev WORKSPACE=default PLAN_FILE=reviewed.tfplan
 ```
 
-Use the same prefix and workspace as the YAML plan. Do not pass an HCL saved plan to this wrapper: its required binding is created only by the YAML workflow.
+Keep the plan and its `.binding.json` together; use a new filename on each run. Terraform cannot consume YAML directly: use the Make wrapper for its bastion and plan-binding checks. Do not pass an HCL saved plan to this wrapper. See [YAML workflow details](docs/gcp-detailed-reference.md#alternative-yaml-saved-plan-workflow).
 
-Then inspect the handoff outputs:
+> [!WARNING]
+> Review project, workspace, ingress, DNS ownership, credentials, costs and **every** planned change. Stop on errors or failed-check warnings. Plans are sensitive.
+
+## ✅ 4. Verify and hand off
 
 ```bash
 terraform output
 ```
 
-Verify DNS delegation, access and the generated handoff artifacts separately. Apply does **not** wait for bastion bootstrap or certificate issuance. See [bastion readiness](docs/gcp-detailed-reference.md#bastion-access-and-bootstrap) and [certificate checks](docs/gcp-detailed-reference.md#optional-google-managed-certificate).
+Verify DNS delegation, access and generated artifacts separately. Apply does **not** wait for [bastion bootstrap](docs/gcp-detailed-reference.md#bastion-access-and-bootstrap) or [certificate issuance](docs/gcp-detailed-reference.md#optional-google-managed-certificate).
 
 ## 📚 Guides
 
-| Need | Guide |
+| Topic | Guide |
 |---|---|
-| Detailed features, migration and teardown | [Detailed reference](docs/gcp-detailed-reference.md) |
-| Input checklist, security and workflow details | [Full reference](docs/README-full-reference.md) |
+| Features, migration and teardown | [Detailed reference](docs/gcp-detailed-reference.md) |
+| Inputs, authentication and security | [Full reference](docs/README-full-reference.md) · [Terraform inputs and outputs](docs/terraform-reference.md) |
 | Terraform, Console and `gcloud` procedures | [Deployment runbook](docs/deployment-runbook.md) |
-| Shared VPC, IAM and credential handoff | [CCF Shared VPC](docs/ccf-shared-vpc.md) |
-| Inputs and outputs | [Terraform reference](docs/terraform-reference.md) |
-| YAML saved plans | [YAML workflow](docs/gcp-detailed-reference.md#alternative-yaml-saved-plan-workflow) |
-| DNS, HTTP and certificates | [DNS and delegation](docs/gcp-detailed-reference.md#ccf-dns-zones-and-delegation) · [Bastion HTTP](docs/gcp-detailed-reference.md#bastion-access-and-bootstrap) · [Certificates](docs/gcp-detailed-reference.md#optional-google-managed-certificate) |
-| Cost estimates and monitoring | [Cost report](docs/cost-report.md) · [Grafana dashboard](dashboards/grafana/README.md) |
+| Shared VPC, IAM and credentials | [CCF Shared VPC](docs/ccf-shared-vpc.md) |
+| Costs and monitoring | [Cost report](docs/cost-report.md) · [Grafana dashboard](dashboards/grafana/README.md) |
 
-[Changelog](CHANGELOG.md) · [Cloudera GCP requirements](https://docs.cloudera.com/cloudera-cloud-factory/2.0/prerequisites/topics/ccf-gcp-gcp-requirements.html)
+## 🔗 Cloudera references
+
+- **CCF:** [GCP requirements](https://docs.cloudera.com/cloudera-cloud-factory/2.0/prerequisites/topics/ccf-gcp-gcp-requirements.html) · [Installation prerequisites](https://docs.cloudera.com/cloudera-cloud-factory/2.0/prerequisites/topics/ccf-prereq-prerequisites-for-installing-cloudera-cloud-factory.html) · [CSK cluster prerequisites](https://docs.cloudera.com/cloudera-cloud-factory/2.0/prerequisites/topics/ccf-prereq-ag-cloudera-service-for-kubernetes-cluster-for-cloudera-cloud-factory.html)
+- **AWC:** [Infrastructure overview](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/awc-setting-up-infrastructure-overview.html) · [GCP infrastructure requirements](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/ccf-gcp-gcp-requirements.html) · [Prepare CCF for AWC](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/awc-preparing-ccf-for-awc.html)
+
+**Maintainer:** Kuldeep Sahu · [Changelog](CHANGELOG.md)
