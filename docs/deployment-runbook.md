@@ -4,7 +4,7 @@ This runbook covers Terraform automation, Google Cloud Console, and `gcloud`. Th
 
 The default bastion, bucket, Filestore, and DNS incur charges; BASIC_HDD Filestore provisions at least 1024 GiB. Set their respective feature flags false to omit them; disabling the public CCF zone also requires disabling parent delegation. `dns_zones = {}` omits only additional zones. Replace the trusted SSH CIDR and DNS inputs with approved values and arrange DNS delegation. GCP subnets are not classified as public or private like AWS subnets: VM external IPs, routes, and firewall rules govern internet connectivity, while Cloud NAT provides outbound access for VMs without external IPs. The sample does not grant undocumented project roles.
 
-Existing deployments can retain the earlier bastion, ingress, and storage profile by explicitly setting `enable_bastion = false`, `enable_admin_ingress = false`, `enable_storage = false`, and `enable_filestore = false` before planning. If retaining an already-enabled bastion's earlier behavior, set `enable_os_login = true`, `bastion_assign_public_ip = false`, `enable_bastion_bootstrap = false`, and `bastion_machine_type = "e2-small"`, and review IAM and access. Review the separate [DNS migration and delegation guidance](../README.md#ccf-dns-zones-and-delegation) and any newly proposed resources and public exposure.
+Existing deployments can retain the earlier bastion, ingress, and storage profile by explicitly setting `enable_bastion = false`, `enable_admin_ingress = false`, `enable_storage = false`, and `enable_filestore = false` before planning. If retaining an already-enabled bastion's earlier behavior, set `enable_os_login = true`, `bastion_assign_public_ip = false`, `enable_bastion_bootstrap = false`, and `bastion_machine_type = "e2-small"`, and review IAM and access. Review the separate [DNS migration and delegation guidance](gcp-detailed-reference.md#ccf-dns-zones-and-delegation) and any newly proposed resources and public exposure.
 
 The sample also creates a service-account key and a local credential bundle by default. That is an operational handoff choice, not a production recommendation. The [credential profile section](#credential-profile) explains how to select the same posture across deployment methods.
 
@@ -110,13 +110,13 @@ The sample enables all four components below; replace its required placeholders 
 
 | Optional surface | Terraform input | Console outcome to match |
 |---|---|---|
-| Bastion | `enable_bastion = true` | Debian 12 VM on the selected subnet, external IP, Shielded VM, instance-metadata SSH key, `<prefix>-admin` tag, dedicated service account, IAP API, and restricted SSH ingress for approved source CIDRs. See the [bastion access and bootstrap notes](../README.md#bastion-access-and-bootstrap) for key handling and tools. |
+| Bastion | `enable_bastion = true` | Debian 12 VM on the selected subnet, external IP, Shielded VM, instance-metadata SSH key, `<prefix>-admin` tag, dedicated service account, IAP API, and restricted SSH ingress for approved source CIDRs. See the [bastion access and bootstrap notes](gcp-detailed-reference.md#bastion-access-and-bootstrap) for key handling and tools. |
 | Object storage | `enable_storage = true` | Regional Standard bucket, uniform bucket-level access, public access prevention, versioning, lifecycle cleanup of older versions, optional retention, and bucket-scoped `roles/storage.objectAdmin` for the downstream identity. |
 | Managed NFS | `enable_filestore = true` | Filestore BASIC_HDD (minimum 1024 GiB) or BASIC_SSD (minimum 2560 GiB), attached to this VPC, NFS restricted to configured CIDRs, read/write, root squash enabled. Review zone support and cost. |
-| DNS | Set `ccf_dns_base_domain` and parent delegation inputs, or disable both CCF DNS flags and `create_parent_dns_delegation` | Default public and VPC-attached private zones use `<prefix>.<base-domain>.`; parent delegation defaults to Route 53, with Google Cloud DNS available optionally. See [ownership, migration, and delegation](../README.md#ccf-dns-zones-and-delegation). Additional zones use `dns_zones`. |
+| DNS | Set `ccf_dns_base_domain` and parent delegation inputs, or disable both CCF DNS flags and `create_parent_dns_delegation` | Default public and VPC-attached private zones use `<prefix>.<base-domain>.`; parent delegation defaults to Route 53, with Google Cloud DNS available optionally. See [ownership, migration, and delegation](gcp-detailed-reference.md#ccf-dns-zones-and-delegation). Additional zones use `dns_zones`. |
 | Hosted CCF handoff | `enable_hosted_ccf_registration = true` | Not a normal infrastructure prerequisite. Enable only with authenticated API/credential contract details. Manual mode validates metadata but sends no request; script mode executes an external operator-supplied transport. |
 
-The Cloudera CCF CNAME helper is a separate operator action, not a zone-creation mechanism. See [CCF Cloud DNS record sync](../README.md#ccf-cloud-dns-record-sync).
+The Cloudera CCF CNAME helper is a separate operator action, not a zone-creation mechanism. See [CCF Cloud DNS record sync](gcp-detailed-reference.md#ccf-cloud-dns-record-sync).
 
 ## 3. `gcloud` CLI copy/paste path
 
@@ -356,7 +356,7 @@ gcloud filestore instances create "${PREFIX}-filestore" \
   --flags-file=/tmp/filestore-flags.json
 ```
 
-**Cloud DNS:** Terraform creates both CCF zones by default when `ccf_dns_base_domain` is supplied, with Route 53 parent delegation enabled by default. See the [ownership and input guidance](../README.md#ccf-dns-zones-and-delegation). The following manual example instead illustrates an additional public zone and Google-hosted parent delegation; do not create duplicates of Terraform-owned zones. For a private zone, specify `--visibility=private --networks="$VPC_NAME"`. Do not let Terraform and manual commands own the same recordsets.
+**Cloud DNS:** Terraform creates both CCF zones by default when `ccf_dns_base_domain` is supplied, with Route 53 parent delegation enabled by default. See the [ownership and input guidance](gcp-detailed-reference.md#ccf-dns-zones-and-delegation). The following manual example instead illustrates an additional public zone and Google-hosted parent delegation; do not create duplicates of Terraform-owned zones. For a private zone, specify `--visibility=private --networks="$VPC_NAME"`. Do not let Terraform and manual commands own the same recordsets.
 
 ```bash
 DNS_NAME="csk.example.com."       # Replace with the delegated child domain.
