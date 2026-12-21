@@ -31,7 +31,7 @@ locals {
     length(var.workload_identity_principals) > 0 || nonsensitive(var.ccf_gcp_workload_identity != null) ? ["iamcredentials.googleapis.com"] : [],
     var.enable_bastion && var.enable_iap_ssh ? ["iap.googleapis.com"] : [],
     length(var.dns_zones) > 0 || var.enable_ccf_public_dns || var.enable_ccf_private_dns ? ["dns.googleapis.com"] : [],
-    var.enable_ccf_managed_certificate ? ["certificatemanager.googleapis.com"] : [],
+    var.enable_ccf_managed_certificate || var.retain_certificate_manager_api ? ["certificatemanager.googleapis.com"] : [],
     var.enable_storage ? ["storage.googleapis.com"] : [],
     var.enable_filestore ? ["file.googleapis.com", "servicenetworking.googleapis.com"] : []
   )))

@@ -2,6 +2,7 @@
 """Plan from YAML or apply its saved plan without changing Terraform workspaces."""
 
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -62,14 +63,51 @@ def yaml_values(source):
 def check_bastion_plan(plan):
     result = run(["show", "-json", str(plan)], text=True, capture_output=True)
     data = json.loads(result.stdout)
+    if not isinstance(data, dict):
+        raise ValueError("Saved plan JSON must be an object")
+    variables = data.get("variables")
+    prefix = variables.get("prefix") if isinstance(variables, dict) else None
+    prefix = prefix.get("value") if isinstance(prefix, dict) else None
+    if not isinstance(prefix, str) or not prefix:
+        raise ValueError("Saved plan has a missing or malformed prefix")
+    if prefix != required("PREFIX"):
+        raise ValueError("Saved plan prefix does not match PREFIX")
     if not isinstance(data.get("resource_changes"), list):
         raise ValueError("Saved plan has no inspectable resource changes")
-    changes = [
-        item["change"]["actions"] for item in data["resource_changes"]
-        if item["address"] == "module.network.google_compute_instance.bastion[0]"
-    ]
+    changes = []
+    for item in data["resource_changes"]:
+        if not isinstance(item, dict) or not isinstance(item.get("address"), str):
+            raise ValueError("Saved plan contains a malformed resource change")
+        if item["address"] == "module.network.google_compute_instance.bastion[0]":
+            change = item.get("change")
+            changes.append(change.get("actions") if isinstance(change, dict) else None)
     if any(actions not in (["no-op"], ["create"]) for actions in changes):
         raise ValueError("Saved plan changes or removes the existing bastion; review separately without this workflow")
+
+
+def binding_path(plan):
+    return Path(f"{plan}.binding.json")
+
+
+def plan_digest(plan):
+    digest = hashlib.sha256()
+    with plan.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def check_binding(plan):
+    path = binding_path(plan)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Saved plan binding is missing or not a regular file; create a new plan")
+    binding = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(binding, dict) or set(binding) != {"version", "workspace", "prefix", "sha256"} or type(binding["version"]) is not int or binding["version"] != 1:
+        raise ValueError("Saved plan binding is malformed; create a new plan")
+    if binding["workspace"] != required("WORKSPACE") or binding["prefix"] != required("PREFIX"):
+        raise ValueError("Saved plan binding does not match WORKSPACE and PREFIX")
+    if binding["sha256"] != plan_digest(plan):
+        raise ValueError("Saved plan does not match its binding; create a new plan")
 
 
 def main():
@@ -85,7 +123,9 @@ def main():
         if not plan.is_file():
             raise ValueError("PLAN_FILE must be an existing saved plan")
         check_workspace()
+        check_binding(plan)
         check_bastion_plan(plan)
+        check_workspace()
         run(["apply", str(plan)])
         return
 
@@ -103,13 +143,22 @@ def main():
         fd = os.open(plan, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         os.close(fd)
         completed = False
+        binding_created = False
         try:
-            run(["plan", f"-var-file={varfile}", f"-out={plan}"])
-            check_bastion_plan(plan)
+            binding_fd = os.open(binding_path(plan), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            binding_created = True
+            with os.fdopen(binding_fd, "w", encoding="utf-8") as binding:
+                run(["plan", f"-var-file={varfile}", f"-out={plan}"])
+                check_bastion_plan(plan)
+                check_workspace()
+                json.dump({"version": 1, "prefix": required("PREFIX"), "workspace": required("WORKSPACE"),
+                           "sha256": plan_digest(plan)}, binding)
             completed = True
         finally:
             if not completed:
                 plan.unlink(missing_ok=True)
+                if binding_created:
+                    binding_path(plan).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

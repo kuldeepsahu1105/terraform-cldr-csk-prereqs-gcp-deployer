@@ -146,3 +146,26 @@ run "external_api_management" {
     error_message = "External API management must not enable Certificate Manager on the operator's behalf."
   }
 }
+
+run "retain_api_without_certificate" {
+  command = plan
+  variables {
+    retain_certificate_manager_api = true
+  }
+  assert {
+    condition     = contains(keys(google_project_service.required), "certificatemanager.googleapis.com") && output.ccf_managed_certificate == null
+    error_message = "The API must remain managed independently of the certificate."
+  }
+}
+
+run "retain_api_respects_external_management" {
+  command = plan
+  variables {
+    retain_certificate_manager_api = true
+    enable_required_apis           = false
+  }
+  assert {
+    condition     = length(google_project_service.required) == 0
+    error_message = "External API management must remain authoritative."
+  }
+}

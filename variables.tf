@@ -598,6 +598,12 @@ variable "enable_ccf_private_dns" {
   default     = true
 }
 
+variable "retain_certificate_manager_api" {
+  description = "Keep the Certificate Manager API managed independently of the optional certificate when enable_required_apis is true."
+  type        = bool
+  default     = false
+}
+
 variable "enable_ccf_managed_certificate" {
   description = "Create a DNS authorization for an optional global Google load-balancer certificate. Publish its CNAME before setting ccf_certificate_dns_ready."
   type        = bool

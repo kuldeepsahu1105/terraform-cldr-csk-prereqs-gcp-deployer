@@ -177,6 +177,14 @@ run "revoke_certificate_plan" {
   variables { enable_ccf_managed_certificate = true }
 }
 run "disable_plan" { command = plan }
+run "revoke_certificate" {
+  command = apply
+  variables { enable_ccf_managed_certificate = true }
+}
+run "disable_retaining_api" {
+  command = plan
+  variables { retain_certificate_manager_api = true }
+}
 """
 
 DESTROY_TEST = GOOGLE_MOCK + """
@@ -235,6 +243,7 @@ class BastionLifecycleTest(unittest.TestCase):
                 "fresh": "pass", "authorization_plan": "pass", "authorization": "pass",
                 "authorization_rerun": "pass", "enable_plan": "pass", "enable": "pass",
                 "rerun": "pass", "revoke_certificate_plan": "pass", "disable_plan": "pass",
+                "revoke_certificate": "pass", "disable_retaining_api": "pass",
             })
             assert_mock_teardown_or_success(self, result, events)
             plans = {
@@ -249,7 +258,7 @@ class BastionLifecycleTest(unittest.TestCase):
                 "google_certificate_manager_dns_authorization.ccf[0]",
             ]
             for run in ("authorization_plan", "authorization_rerun", "enable_plan", "rerun",
-                        "revoke_certificate_plan", "disable_plan"):
+                        "revoke_certificate_plan", "disable_plan", "disable_retaining_api"):
                 self.assertEqual(plans[run]["module.network.google_compute_instance.bastion[0]"]["actions"], ["no-op"])
                 for address, change in plans[run].items():
                     if "google_dns_" in address:
@@ -264,6 +273,12 @@ class BastionLifecycleTest(unittest.TestCase):
             for address in resources:
                 self.assertEqual(plans["rerun"][address]["actions"], ["no-op"])
                 self.assertEqual(plans["disable_plan"][address]["actions"], ["delete"])
+            self.assertEqual(plans["disable_retaining_api"][resources[1]]["actions"], ["delete"])
+            self.assertEqual(
+                plans["disable_retaining_api"]['google_project_service.required["certificatemanager.googleapis.com"]']["actions"],
+                ["no-op"],
+            )
+            self.assertNotIn(resources[0], plans["disable_retaining_api"])
 
     def test_explicit_destroy_override_and_resume(self):
         with tempfile.TemporaryDirectory(prefix="gcp-mock-destroy-") as directory:
