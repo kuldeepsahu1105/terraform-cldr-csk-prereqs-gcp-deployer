@@ -154,6 +154,8 @@ No Google account email is needed for direct SSH key mode. For IAM-based access,
 
 The bastion startup script installs CSK administration tools and the Cloud DNS sync helper as `csk-ccf-dns-sync`. It requires external package and release repositories and logs to `/var/log/csk-bastion-bootstrap.log`; inspect that log and the VM serial output for failures. Terraform apply does not wait for successful bootstrap. Set `enable_bastion_bootstrap = false` when setup is managed externally.
 
+For an explicit readiness gate without modifying an existing VM's Terraform metadata, copy `scripts/check-bastion-readiness.py` to the bastion through your approved SSH/IAP path and run `python3 check-bastion-readiness.py --wait-seconds 900` there. It waits for the last logged bootstrap attempt and its completion marker, checks installed command versions, the DNS helper, and Caddy's active state, and fails on timeout or a recorded failure. An idempotently completed startup is accepted. This is a point-in-time operator check, not an automatic Terraform apply gate: it cannot establish that metadata changed after the last boot, or that connectivity, DNS, ACME or product installation works. Check the VM log and actual deployment separately.
+
 The managed VM has `prevent_destroy`: plans that destroy or replace it, including disabling `enable_bastion`, fail while the resource configuration remains present. Removing the whole module or resource configuration also removes that protection; protect state and review every plan. This does not prevent in-place changes, VM stops, out-of-band deletion, or address changes. Image and bootstrap changes are not ignored; review any resulting updates or blocked replacement rather than bypassing the guard.
 
 ### Public IP reservation and migration
@@ -271,6 +273,21 @@ bash scripts/ccf-dns/sync-records.sh \
 ```
 
 After reviewing the output and record ownership, repeat with `--apply` (and `--allow-update` only for intentional replacements). Use `--public-zone` or `--private-zone` to disambiguate exact matching zones. The active `gcloud` identity needs Cloud DNS zone/record reads and change permissions in each selected zone. The script does not discover endpoints, configure bastion/Caddy, create AWS aliases or Route 53 records, or assume where AWC Data Services zones are hosted; use their actual observed names and owning zones.
+
+### Optional Caddy routes
+
+[`scripts/ccf-dns/caddy-routes.py`](scripts/ccf-dns/caddy-routes.py) generates HTTPS reverse-proxy routes separately from DNS. Copy it to the bastion through your approved SSH/IAP path; it is deliberately not inserted into existing VM metadata. Supply the actual internal HTTPS upstream and matching service names. The same `ccf`, `awc-core` and `awc-data-services` inventories and `--base-domain` / `--prefix` meaning are used by both tools; alternatively repeat `--fqdn` for explicit names. Upstream TLS verification is always enabled, with the public service name as SNI.
+
+```bash
+# On the bastion, preview routes without writing:
+python3 caddy-routes.py --inventory ccf --base-domain DEPLOYMENT_PREFIX.EXAMPLE.COM \
+  --prefix ccf --upstream OBSERVED_INTERNAL_DNS_NAME
+# After review, apply the same command with sudo and --apply.
+```
+
+By default this writes `/etc/caddy/Caddyfile.d/ccf.caddyfile` only with `--apply`. The output directory must already exist, and the main Caddyfile must directly import that snippet or its `*.caddyfile` directory. A changed existing snippet requires `--allow-update`; identical reruns do not reload. Live writes validate the main configuration and reload Caddy, restoring the prior snippet on failure; recovery failures are reported. Do not edit the snippet concurrently or share ownership with another controller. `--out-dir` can write review files without validation or reload; use a directory that is not imported indirectly or by any other Caddy configuration. DNS and Caddy changes are separate, not transactional: review both previews, deploy and verify Caddy first, then apply the public A records. A public IP, firewall rule, working DNS, ACME listener and reachable upstream remain independent requirements.
+
+Unlike the AWS prerequisites' optional ACM wildcard certificate, this module does not provision a Google-managed certificate. [Certificate Manager](https://cloud.google.com/certificate-manager/docs/overview) certificates serve supported Google load balancers and cannot be substituted for certificates on this VM-hosted Caddy. Caddy must obtain its own certificates; provisioning a separate load-balancer certificate requires independently arranging public DNS authorization and its target.
 
 ## CCF cloud credential prerequisites
 

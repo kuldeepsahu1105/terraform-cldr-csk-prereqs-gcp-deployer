@@ -208,6 +208,11 @@ output=$(MOCK_DOMAIN=team.example.com PATH="$TEMP_DIR:$PATH" "$SYNC_SCRIPT" \
 grep -q 'console.awc.team.example.com A' <<<"$output"
 grep -q 'registry.awc.team.example.com A' <<<"$output"
 grep -q 'Dry run complete: 3 record change(s)' <<<"$output"
+caddy_output=$(python3 "$ROOT/scripts/ccf-dns/caddy-routes.py" --base-domain team.example.com \
+  --prefix awc --inventory awc-core --upstream internal.example.net)
+for label in console knox registry; do
+  grep -Fq "${label}.awc.team.example.com {" <<<"$caddy_output"
+done
 [[ ! -s "$GCLOUD_LOG" ]]
 
 output=$(MOCK_DOMAIN=team.example.com PATH="$TEMP_DIR:$PATH" "$SYNC_SCRIPT" \
@@ -216,8 +221,12 @@ output=$(MOCK_DOMAIN=team.example.com PATH="$TEMP_DIR:$PATH" "$SYNC_SCRIPT" \
 grep -q 'cdf.console-awc-cdf.apps.awc-cdf-cluster.team.example.com A' <<<"$output"
 grep -q 'awc-csm-kafka-2-broker.awc-csm-cluster.team.example.com A' <<<"$output"
 grep -q 'Dry run complete: 29 record change(s)' <<<"$output"
+caddy_output=$(python3 "$ROOT/scripts/ccf-dns/caddy-routes.py" --base-domain team.example.com \
+  --prefix awc --inventory awc-data-services --upstream internal.example.net)
+[[ $(grep -c '^[^ ]* {$' <<<"$caddy_output") -eq 29 ]]
 while IFS= read -r expected; do
   grep -Fq "$expected A -> 192.0.2.10" <<<"$output"
+  grep -Fq "$expected {" <<<"$caddy_output"
 done <<'EOF'
 console-awc-cai.apps.awc-cai-cluster.team.example.com
 knox.awc-cai-cluster.team.example.com

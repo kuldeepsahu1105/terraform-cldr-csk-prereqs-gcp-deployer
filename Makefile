@@ -36,6 +36,8 @@ test: init dashboard-test
 	terraform init -backend=false -test-directory=tests/guarded-bastion
 	python3 tests/test_guarded_bastion.py
 	python3 tests/test_bastion_lifecycle.py
+	python3 tests/test_bastion_operations.py
+	bash tests/cloud_dns_sync.sh
 	python3 tests/test_ingress_remediation.py
 	python3 tests/test_yaml_plan.py
 	python3 tests/test_cost_report.py
