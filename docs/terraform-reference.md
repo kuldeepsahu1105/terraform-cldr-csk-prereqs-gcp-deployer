@@ -74,6 +74,10 @@
 | <a name="input_bastion_subnet_key"></a> [bastion\_subnet\_key](#input\_bastion\_subnet\_key) | Conditional. When enable\_bastion=true, set to a key present in subnets. | `string` | `"services"` | no |
 | <a name="input_bastion_use_static_ip"></a> [bastion\_use\_static\_ip](#input\_bastion\_use\_static\_ip) | Reserve the bastion's assigned public IPv4 address without changing the VM. Review existing reservations and import before applying. | `bool` | `true` | no |
 | <a name="input_bastion_zone"></a> [bastion\_zone](#input\_bastion\_zone) | Optional bastion zone override. Leave null to use <region>-b. | `string` | `null` | no |
+| <a name="input_cost_bastion_boot_disk_gib_monthly_usd"></a> [cost\_bastion\_boot\_disk\_gib\_monthly\_usd](#input\_cost\_bastion\_boot\_disk\_gib\_monthly\_usd) | Optional operator-verified USD monthly rate per GiB for the bastion's pd-balanced boot disk. | `number` | `null` | no |
+| <a name="input_cost_bastion_compute_hourly_usd"></a> [cost\_bastion\_compute\_hourly\_usd](#input\_cost\_bastion\_compute\_hourly\_usd) | Optional operator-verified USD hourly rate for the configured bastion machine type and zone. | `number` | `null` | no |
+| <a name="input_cost_bastion_public_ipv4_hourly_usd"></a> [cost\_bastion\_public\_ipv4\_hourly\_usd](#input\_cost\_bastion\_public\_ipv4\_hourly\_usd) | Optional operator-verified USD price per in-use bastion public IPv4 address per hour. Null reports the estimate as unavailable. | `number` | `null` | no |
+| <a name="input_cost_filestore_capacity_gib_monthly_usd"></a> [cost\_filestore\_capacity\_gib\_monthly\_usd](#input\_cost\_filestore\_capacity\_gib\_monthly\_usd) | Optional operator-verified USD monthly rate per GiB for the configured Filestore tier and location. | `number` | `null` | no |
 | <a name="input_billing_account"></a> [billing\_account](#input\_billing\_account) | Conditional. Required when create\_project=true; otherwise leave null. | `string` | `null` | no |
 | <a name="input_ccf_api_path"></a> [ccf\_api\_path](#input\_ccf\_api\_path) | Required only in script mode. Set the verified absolute CCF API path beginning with /; otherwise leave null. | `string` | `null` | no |
 | <a name="input_ccf_base_url"></a> [ccf\_base\_url](#input\_ccf\_base\_url) | Conditional. Required when hosted registration is enabled; set the HTTPS CCF base URL, otherwise leave null. | `string` | `null` | no |
@@ -168,6 +172,7 @@
 | <a name="output_firewall_rule_names"></a> [firewall\_rule\_names](#output\_firewall\_rule\_names) | Created firewall rule names. |
 | <a name="output_hosted_ccf_registration_status"></a> [hosted\_ccf\_registration\_status](#output\_hosted\_ccf\_registration\_status) | Non-secret status of the optional hosted CCF handoff. |
 | <a name="output_identity"></a> [identity](#output\_identity) | Non-secret downstream identity IDs, role assignments, scopes, and credential strategy. |
+| <a name="output_modeled_costs"></a> [modeled\_costs](#output\_modeled\_costs) | Configuration-based USD monthly cost components; null means an enabled component has no operator-supplied rate. This is not a total or actual bill. |
 | <a name="output_nat_status"></a> [nat\_status](#output\_nat\_status) | Regional Cloud NAT enablement and resource names. |
 | <a name="output_network"></a> [network](#output\_network) | Network, subnet, firewall, and NAT metadata. |
 | <a name="output_network_self_link"></a> [network\_self\_link](#output\_network\_self\_link) | Created or reused VPC self-link. |

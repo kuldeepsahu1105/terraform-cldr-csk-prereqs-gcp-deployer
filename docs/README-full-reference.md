@@ -209,7 +209,7 @@ Cloud DNS supports public and private zones. The default CCF zones and their par
 
 [`scripts/ccf-dns/sync-records.sh`](../scripts/ccf-dns/sync-records.sh) optionally syncs CCF or explicit AWC names in public and/or private zones, using observed IPv4 A or DNS CNAME targets. It is operator-run and dry-run by default. It neither creates zones nor provides Route 53 A-aliases. Review the script's [usage and ownership boundary](../README.md#ccf-cloud-dns-record-sync) before using it.
 
-`generated/<prefix>-csk-prerequisites.json` contains only non-secret project, network, identity, object storage, Filestore, DNS, and feature metadata. `generated/<prefix>-cost-assumptions.md` identifies cost drivers rather than claiming static prices.
+`generated/<prefix>-csk-prerequisites.json` contains only non-secret project, network, identity, object storage, Filestore, DNS, and feature metadata. `generated/<prefix>-cost-assumptions.md` identifies cost drivers and optionally estimates bastion compute, boot disk, public IPv4 and Filestore capacity using operator-supplied rates. `terraform output -json modeled_costs` exposes those modeled components from the last applied state. Neither retrieves prices, determines actual usage, nor estimates total deployment cost.
 
 Root outputs provide semantic deployment surfaces for the network/subnets/firewalls, regional NAT status, object and NFS storage, DNS zones/delegation, identity IDs and role scopes, bastion/admin access, prerequisite/cost file paths, sensitive credential-bundle path, non-secret bundle status, and hosted CCF registration status.
 

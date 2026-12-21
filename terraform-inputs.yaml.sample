@@ -42,6 +42,10 @@ bastion_zone: null
 bastion_assign_public_ip: true
 bastion_use_static_ip: true
 bastion_static_ip_name: null
+cost_bastion_public_ipv4_hourly_usd: null
+cost_bastion_compute_hourly_usd: null
+cost_bastion_boot_disk_gib_monthly_usd: null
+cost_filestore_capacity_gib_monthly_usd: null
 # Trusted HTTP uses admin_source_cidrs; HTTP01 allows public IPv4 TCP 80.
 bastion_enable_http: false
 bastion_http01_enabled: false

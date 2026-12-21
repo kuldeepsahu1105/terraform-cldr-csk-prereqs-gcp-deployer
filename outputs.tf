@@ -165,6 +165,11 @@ output "cost_assumptions_report" {
   value       = local.cost_assumptions_report
 }
 
+output "modeled_costs" {
+  description = "Configuration-based USD monthly cost components; null means an enabled component has no operator-supplied rate. This is not a total or actual bill."
+  value       = local.modeled_costs
+}
+
 output "cost_report_file" {
   description = "Path to the generated cost and assumptions report."
   value       = try(local_file.cost_assumptions[0].filename, null)

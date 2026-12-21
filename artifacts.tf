@@ -121,12 +121,42 @@ locals {
   }
   credential_bundle_json = jsonencode(local.credential_bundle)
 
+  cost_bastion_public_ipv4_count = var.enable_bastion && var.bastion_assign_public_ip ? 1 : 0
+  modeled_costs = {
+    schema_version            = 1
+    currency                  = "USD"
+    assumed_hours_month       = 730
+    bastion_machine_type      = var.bastion_machine_type
+    bastion_zone              = coalesce(var.bastion_zone, "${var.region}-b")
+    bastion_boot_disk_gib     = var.enable_bastion ? 20 : 0
+    bastion_public_ipv4_count = local.cost_bastion_public_ipv4_count
+    filestore_capacity_gib    = var.enable_filestore ? var.filestore_capacity_gb : 0
+    filestore_tier            = var.filestore_tier
+    filestore_location        = coalesce(var.filestore_location, "${var.region}-b")
+    supplied_rates_usd = {
+      bastion_compute_hourly         = var.cost_bastion_compute_hourly_usd
+      bastion_boot_disk_gib_monthly  = var.cost_bastion_boot_disk_gib_monthly_usd
+      bastion_public_ipv4_hourly     = var.cost_bastion_public_ipv4_hourly_usd
+      filestore_capacity_gib_monthly = var.cost_filestore_capacity_gib_monthly_usd
+    }
+    monthly_usd = {
+      bastion_compute     = !var.enable_bastion ? 0 : (var.cost_bastion_compute_hourly_usd == null ? null : var.cost_bastion_compute_hourly_usd * 730)
+      bastion_boot_disk   = !var.enable_bastion ? 0 : (var.cost_bastion_boot_disk_gib_monthly_usd == null ? null : var.cost_bastion_boot_disk_gib_monthly_usd * 20)
+      bastion_public_ipv4 = local.cost_bastion_public_ipv4_count == 0 ? 0 : (var.cost_bastion_public_ipv4_hourly_usd == null ? null : var.cost_bastion_public_ipv4_hourly_usd * 730)
+      filestore_capacity  = !var.enable_filestore ? 0 : (var.cost_filestore_capacity_gib_monthly_usd == null ? null : var.cost_filestore_capacity_gib_monthly_usd * var.filestore_capacity_gb)
+    }
+  }
+  cost_bastion_public_ipv4_estimate = local.cost_bastion_public_ipv4_count == 0 ? "$0.00 (no bastion public IPv4 configured)" : (
+    local.modeled_costs.monthly_usd.bastion_public_ipv4 == null ? "Unavailable (no operator-verified rate supplied)" :
+    format("$%.2f/month", local.modeled_costs.monthly_usd.bastion_public_ipv4)
+  )
+
   cost_assumptions_report = <<-EOT
   # GCP prerequisite cost and architecture assumptions
 
   Deployment prefix: `${var.prefix}`.
 
-  This report is intentionally qualitative because GCP prices vary by region, usage, negotiated discounts, and time. Validate the design with the [Google Cloud Pricing Calculator](https://cloud.google.com/products/calculator) before production rollout.
+  Optional modeled lines use only operator-supplied rates and assume 730 running hours per month. Missing rates are unavailable, not zero. Other components remain qualitative. This is not a quote, complete deployment estimate, or actual bill. Validate the design with the [Google Cloud Pricing Calculator](https://cloud.google.com/products/calculator) before production rollout.
 
   | Component | Enabled | Primary cost drivers / assumptions |
   |---|---:|---|
@@ -134,8 +164,12 @@ locals {
   | VPC flow logs | ${anytrue([for _, subnet in var.subnets : subnet.enable_flow_logs])} | Cloud Logging ingestion and retention depend on sampled traffic volume. |
   | Cloud NAT | ${var.enable_cloud_nat} | Gateway uptime, processed data, external IPs, and logging. |
   | Bastion VM | ${var.enable_bastion} | ${var.bastion_machine_type} compute, persistent disk, optional external IP, and egress. Public IPv4 reservation enabled: ${var.enable_bastion && var.bastion_assign_public_ip && var.bastion_use_static_ip}. Prefer IAP without a public IP. |
+  | Bastion public IPv4 | ${local.cost_bastion_public_ipv4_count} configured in-use address(es) | ${local.cost_bastion_public_ipv4_estimate}; 730 hours/month; operator rate: ${var.cost_bastion_public_ipv4_hourly_usd == null ? "not supplied" : format("$%.6f/hour", var.cost_bastion_public_ipv4_hourly_usd)}. A managed reservation and its attached IP are counted once. |
+  | Bastion compute | ${var.enable_bastion} | ${local.modeled_costs.monthly_usd.bastion_compute == null ? "Unavailable (no operator-verified rate supplied)" : format("$%.2f/month", local.modeled_costs.monthly_usd.bastion_compute)}; ${var.bastion_machine_type}, 730 hours/month. |
+  | Bastion boot disk | ${var.enable_bastion} | ${local.modeled_costs.monthly_usd.bastion_boot_disk == null ? "Unavailable (no operator-verified rate supplied)" : format("$%.2f/month", local.modeled_costs.monthly_usd.bastion_boot_disk)}; 20 GiB pd-balanced when enabled. |
   | Cloud Storage | ${var.enable_storage} | Regional stored bytes, operations, retrieval, lifecycle, and egress. |
   | Filestore | ${var.enable_filestore} | ${var.filestore_tier}, ${var.filestore_capacity_gb} GiB NFS share; tier, location, and capacity drive charges. |
+  | Filestore capacity | ${var.enable_filestore} | ${local.modeled_costs.monthly_usd.filestore_capacity == null ? "Unavailable (no operator-verified rate supplied)" : format("$%.2f/month", local.modeled_costs.monthly_usd.filestore_capacity)}; provisioned capacity only. |
   | Cloud DNS | ${length(var.dns_zones) > 0 || length(local.ccf_dns_visibilities) > 0} | Managed-zone monthly charges and query volume. |
   | Service-account keys | ${var.create_service_account_key} | No direct charge, but key custody and rotation increase operational risk. Prefer workload identity. |
 

@@ -358,6 +358,46 @@ variable "bastion_static_ip_name" {
   }
 }
 
+variable "cost_bastion_public_ipv4_hourly_usd" {
+  description = "Optional operator-verified USD price per in-use bastion public IPv4 address per hour. Null reports the estimate as unavailable."
+  type        = number
+  default     = null
+  validation {
+    condition     = var.cost_bastion_public_ipv4_hourly_usd == null ? true : var.cost_bastion_public_ipv4_hourly_usd >= 0
+    error_message = "cost_bastion_public_ipv4_hourly_usd must be null or a nonnegative price."
+  }
+}
+
+variable "cost_bastion_compute_hourly_usd" {
+  description = "Optional operator-verified USD hourly rate for the configured bastion machine type and zone."
+  type        = number
+  default     = null
+  validation {
+    condition     = var.cost_bastion_compute_hourly_usd == null ? true : var.cost_bastion_compute_hourly_usd >= 0
+    error_message = "cost_bastion_compute_hourly_usd must be null or a nonnegative price."
+  }
+}
+
+variable "cost_bastion_boot_disk_gib_monthly_usd" {
+  description = "Optional operator-verified USD monthly rate per GiB for the bastion's pd-balanced boot disk."
+  type        = number
+  default     = null
+  validation {
+    condition     = var.cost_bastion_boot_disk_gib_monthly_usd == null ? true : var.cost_bastion_boot_disk_gib_monthly_usd >= 0
+    error_message = "cost_bastion_boot_disk_gib_monthly_usd must be null or a nonnegative price."
+  }
+}
+
+variable "cost_filestore_capacity_gib_monthly_usd" {
+  description = "Optional operator-verified USD monthly rate per GiB for the configured Filestore tier and location."
+  type        = number
+  default     = null
+  validation {
+    condition     = var.cost_filestore_capacity_gib_monthly_usd == null ? true : var.cost_filestore_capacity_gib_monthly_usd >= 0
+    error_message = "cost_filestore_capacity_gib_monthly_usd must be null or a nonnegative price."
+  }
+}
+
 variable "enable_os_login" {
   description = "Set true for IAM-managed bastion access instead of the default instance-metadata SSH key."
   type        = bool
