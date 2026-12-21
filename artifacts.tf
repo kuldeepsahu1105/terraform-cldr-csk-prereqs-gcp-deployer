@@ -133,7 +133,7 @@ locals {
   | VPC and firewall rules | ${var.create_vpc || var.existing_network != null} | No hourly VPC charge; network egress and inter-region transfer are usage based. |
   | VPC flow logs | ${anytrue([for _, subnet in var.subnets : subnet.enable_flow_logs])} | Cloud Logging ingestion and retention depend on sampled traffic volume. |
   | Cloud NAT | ${var.enable_cloud_nat} | Gateway uptime, processed data, external IPs, and logging. |
-  | Bastion VM | ${var.enable_bastion} | ${var.bastion_machine_type} compute, persistent disk, optional external IP, and egress. Prefer IAP without a public IP. |
+  | Bastion VM | ${var.enable_bastion} | ${var.bastion_machine_type} compute, persistent disk, optional external IP, and egress. Public IPv4 reservation enabled: ${var.enable_bastion && var.bastion_assign_public_ip && var.bastion_use_static_ip}. Prefer IAP without a public IP. |
   | Cloud Storage | ${var.enable_storage} | Regional stored bytes, operations, retrieval, lifecycle, and egress. |
   | Filestore | ${var.enable_filestore} | ${var.filestore_tier}, ${var.filestore_capacity_gb} GiB NFS share; tier, location, and capacity drive charges. |
   | Cloud DNS | ${length(var.dns_zones) > 0 || length(local.ccf_dns_visibilities) > 0} | Managed-zone monthly charges and query volume. |

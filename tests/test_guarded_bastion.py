@@ -33,7 +33,7 @@ class GuardedBastionTest(unittest.TestCase):
         test_directory = ROOT / "tests" / "guarded-bastion"
         for path in test_directory.glob("*.tftest.hcl"):
             text = path.read_text()
-            self.assertIn('mock_provider "google" {}', text)
+            self.assertIn('mock_provider "google" {', text)
             if path.name != "network_validation.tftest.hcl":
                 for provider in ("aws", "local", "tls"):
                     self.assertIn(f'mock_provider "{provider}" {{}}', text)

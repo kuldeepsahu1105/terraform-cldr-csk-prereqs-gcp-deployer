@@ -58,6 +58,8 @@ module "network" {
   bastion_machine_type          = var.bastion_machine_type
   bastion_zone                  = coalesce(var.bastion_zone, "${var.region}-b")
   bastion_assign_public_ip      = var.bastion_assign_public_ip
+  bastion_use_static_ip         = var.bastion_use_static_ip
+  bastion_static_ip_name        = var.bastion_static_ip_name
   enable_os_login               = var.enable_os_login
   bastion_ssh_users             = var.bastion_ssh_users
   bastion_ssh_username          = var.bastion_ssh_username

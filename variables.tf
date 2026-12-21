@@ -341,6 +341,23 @@ variable "bastion_assign_public_ip" {
   default     = true
 }
 
+variable "bastion_use_static_ip" {
+  description = "Reserve the bastion's assigned public IPv4 address without changing the VM. Review existing reservations and import before applying."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "bastion_static_ip_name" {
+  description = "Existing or new regional address resource name; null uses <prefix>-bastion-ip."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.bastion_static_ip_name == null ? true : can(regex("^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$", var.bastion_static_ip_name))
+    error_message = "bastion_static_ip_name must be null or a valid GCP address resource name."
+  }
+}
+
 variable "enable_os_login" {
   description = "Set true for IAM-managed bastion access instead of the default instance-metadata SSH key."
   type        = bool

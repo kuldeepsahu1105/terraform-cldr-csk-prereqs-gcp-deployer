@@ -1,4 +1,8 @@
-mock_provider "google" {}
+mock_provider "google" {
+  mock_resource "google_compute_instance" {
+    defaults = { network_interface = { access_config = { nat_ip = "192.0.2.4", network_tier = "PREMIUM" } } }
+  }
+}
 
 variables {
   project_id                    = "example-csk-project"
@@ -116,6 +120,10 @@ run "bastion_http_rules" {
   }
   assert {
     condition = (
+      length(google_compute_address.bastion) == 1 &&
+      google_compute_address.bastion[0].address == "192.0.2.4" &&
+      google_compute_address.bastion[0].network_tier == "PREMIUM" &&
+      google_compute_address.bastion[0].region == "us-central1" &&
       google_compute_firewall.bastion_http01[0].project == "example-host-project" &&
       google_compute_firewall.bastion_http01[0].network == output.network_self_link &&
       output.network_self_link == "projects/example-host-project/global/networks/shared" &&

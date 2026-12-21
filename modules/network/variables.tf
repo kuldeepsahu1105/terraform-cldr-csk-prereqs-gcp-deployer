@@ -74,6 +74,19 @@ variable "bastion_subnet_key" { type = string }
 variable "bastion_machine_type" { type = string }
 variable "bastion_zone" { type = string }
 variable "bastion_assign_public_ip" { type = bool }
+variable "bastion_use_static_ip" {
+  type     = bool
+  default  = true
+  nullable = false
+}
+variable "bastion_static_ip_name" {
+  type    = string
+  default = null
+  validation {
+    condition     = var.bastion_static_ip_name == null ? true : can(regex("^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$", var.bastion_static_ip_name))
+    error_message = "bastion_static_ip_name must be null or a valid GCP address resource name."
+  }
+}
 variable "enable_os_login" { type = bool }
 variable "bastion_ssh_users" { type = set(string) }
 variable "bastion_ssh_username" {

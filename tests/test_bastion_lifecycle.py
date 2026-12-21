@@ -3,6 +3,7 @@
 
 import json
 import pathlib
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -86,8 +87,169 @@ run "rerun" {
 run "disable_plan" { command = plan }
 """
 
+GOOGLE_MOCK = """
+mock_provider "google" {
+  mock_resource "google_compute_instance" {
+    defaults = { network_interface = { access_config = { nat_ip = "192.0.2.4", network_tier = "PREMIUM" } } }
+  }
+}
+"""
+TEST = TEST.replace('mock_provider "google" {}', GOOGLE_MOCK)
+FIREWALL_TEST = FIREWALL_TEST.replace('mock_provider "google" {}', GOOGLE_MOCK)
+
+STATIC_TEST = GOOGLE_MOCK + """
+mock_provider "local" {}
+mock_provider "tls" {}
+variables {
+  project_id                    = "example-csk-project"
+  dns_base_domain               = "example.com"
+  create_parent_dns_delegation  = false
+  write_artifacts               = false
+  write_local_credential_bundle = false
+  create_service_account_key    = false
+  enable_admin_ingress          = false
+  enable_storage                = false
+  enable_filestore              = false
+}
+run "legacy" {
+  command = apply
+  variables { bastion_use_static_ip = false }
+}
+run "promote_plan" { command = plan }
+run "promote" { command = apply }
+run "rerun" { command = plan }
+run "release_plan" {
+  command = plan
+  variables { bastion_use_static_ip = false }
+}
+"""
+
+DESTROY_TEST = GOOGLE_MOCK + """
+mock_provider "local" {}
+mock_provider "tls" {}
+variables {
+  project_id                    = "example-csk-project"
+  dns_base_domain               = "example.com"
+  create_parent_dns_delegation  = false
+  write_artifacts               = false
+  write_local_credential_bundle = false
+  create_service_account_key    = false
+  enable_admin_ingress          = false
+  enable_storage                = false
+  enable_filestore              = false
+}
+run "fresh" { command = apply }
+run "destroy_plan" {
+  command = plan
+  variables { enable_bastion = false }
+}
+run "partial_cleanup" {
+  command = apply
+  variables { bastion_use_static_ip = false }
+}
+run "resume_plan" {
+  command = plan
+  variables { enable_bastion = false }
+}
+run "destroy" {
+  command = apply
+  variables { enable_bastion = false }
+}
+run "completed_plan" {
+  command = plan
+  variables { enable_bastion = false }
+}
+"""
+
 
 class BastionLifecycleTest(unittest.TestCase):
+    def test_explicit_destroy_override_and_resume(self):
+        with tempfile.TemporaryDirectory(prefix="gcp-mock-destroy-") as directory:
+            root = pathlib.Path(directory) / "workspace"
+            root.mkdir()
+            for path in ROOT.glob("*.tf"):
+                if path.name != "override.tf" and not path.name.endswith("_override.tf"):
+                    shutil.copy2(path, root / path.name)
+            shutil.copy2(ROOT / ".terraform.lock.hcl", root / ".terraform.lock.hcl")
+            for name in ("modules", "scripts"):
+                shutil.copytree(
+                    ROOT / name, root / name,
+                    ignore=shutil.ignore_patterns(
+                        ".terraform", "__pycache__", "*.tfstate*", "*.tfvars",
+                        "*.pem", "*.key", "override.tf", "*_override.tf",
+                    ),
+                )
+            (root / ".terraform").symlink_to(ROOT / ".terraform", target_is_directory=True)
+            (root / "modules/network/destroy_override.tf").write_text(
+                'resource "google_compute_instance" "bastion" {\n'
+                '  lifecycle { prevent_destroy = false }\n}\n'
+            )
+            tests = root / "destroy-tests"
+            tests.mkdir()
+            (tests / "destroy.tftest.hcl").write_text(DESTROY_TEST)
+            result = subprocess.run(
+                ["terraform", "test", "-json", "-verbose", "-test-directory=destroy-tests"],
+                cwd=root, text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            events = [json.loads(line) for line in result.stdout.splitlines()]
+            runs = {
+                event["test_run"]["run"]: event["test_run"]["status"]
+                for event in events
+                if event["type"] == "test_run" and event["test_run"]["progress"] == "complete"
+            }
+            self.assertEqual(runs, {
+                "fresh": "pass", "destroy_plan": "pass", "partial_cleanup": "pass",
+                "resume_plan": "pass", "destroy": "pass", "completed_plan": "pass",
+            })
+            plans = {
+                event["@testrun"]: {
+                    resource["address"]: resource["change"]
+                    for resource in event["test_plan"]["resource_changes"]
+                }
+                for event in events if event["type"] == "test_plan"
+            }
+            self.assertEqual(plans["destroy_plan"]["module.network.google_compute_instance.bastion[0]"]["actions"], ["delete"])
+            self.assertEqual(plans["destroy_plan"]["module.network.google_compute_address.bastion[0]"]["actions"], ["delete"])
+            self.assertEqual(plans["resume_plan"]["module.network.google_compute_instance.bastion[0]"]["actions"], ["delete"])
+            self.assertNotIn("module.network.google_compute_address.bastion[0]", plans["resume_plan"])
+            self.assertNotIn("module.network.google_compute_instance.bastion[0]", plans["completed_plan"])
+
+    def test_promote_and_release_preserve_bastion(self):
+        with tempfile.TemporaryDirectory(prefix=".bastion-lifecycle-", dir=ROOT) as directory:
+            pathlib.Path(directory, "safety.tftest.hcl").write_text(STATIC_TEST)
+            result = subprocess.run(
+                ["terraform", "test", "-json", "-verbose", "-test-directory=" + pathlib.Path(directory).name],
+                cwd=ROOT, text=True, capture_output=True, check=False,
+            )
+            events = [json.loads(line) for line in result.stdout.splitlines()]
+            runs = {
+                event["test_run"]["run"]: event["test_run"]["status"]
+                for event in events
+                if event["type"] == "test_run" and event["test_run"]["progress"] == "complete"
+            }
+            self.assertEqual(runs, {
+                "legacy": "pass", "promote_plan": "pass", "promote": "pass",
+                "rerun": "pass", "release_plan": "pass",
+            })
+            assert_mock_teardown_or_success(self, result, events)
+            plans = {
+                event["@testrun"]: {
+                    resource["address"]: resource["change"]
+                    for resource in event["test_plan"]["resource_changes"]
+                }
+                for event in events if event["type"] == "test_plan"
+            }
+            vm = "module.network.google_compute_instance.bastion[0]"
+            address = "module.network.google_compute_address.bastion[0]"
+            for run in ("promote_plan", "rerun", "release_plan"):
+                self.assertEqual(plans[run][vm]["actions"], ["no-op"])
+            self.assertEqual(plans["promote_plan"][address]["actions"], ["create"])
+            self.assertEqual(plans["promote_plan"][address]["after"]["address"], "192.0.2.4")
+            self.assertEqual(plans["promote_plan"][address]["after"]["network_tier"], "PREMIUM")
+            self.assertEqual(plans["rerun"][address]["actions"], ["no-op"])
+            self.assertEqual(plans["release_plan"][address]["actions"], ["delete"])
+
     def test_firewall_enable_rerun_and_removal_do_not_change_bastion(self):
         with tempfile.TemporaryDirectory(prefix=".bastion-lifecycle-", dir=ROOT) as directory:
             pathlib.Path(directory, "safety.tftest.hcl").write_text(FIREWALL_TEST)

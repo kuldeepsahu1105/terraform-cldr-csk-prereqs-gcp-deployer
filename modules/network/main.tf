@@ -314,6 +314,17 @@ resource "google_compute_instance" "bastion" {
   can_ip_forward = false
 }
 
+resource "google_compute_address" "bastion" {
+  count = var.enable_bastion && var.bastion_assign_public_ip && var.bastion_use_static_ip ? 1 : 0
+
+  project      = var.project_id
+  name         = coalesce(var.bastion_static_ip_name, "${var.prefix}-bastion-ip")
+  region       = replace(var.bastion_zone, "/-[a-z]$/", "")
+  address      = google_compute_instance.bastion[0].network_interface[0].access_config[0].nat_ip
+  address_type = "EXTERNAL"
+  network_tier = google_compute_instance.bastion[0].network_interface[0].access_config[0].network_tier
+}
+
 resource "google_project_iam_member" "bastion_os_login" {
   for_each = var.enable_bastion && var.enable_os_login ? var.bastion_ssh_users : toset([])
 

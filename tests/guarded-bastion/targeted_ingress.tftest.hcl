@@ -1,5 +1,9 @@
 mock_provider "aws" {}
-mock_provider "google" {}
+mock_provider "google" {
+  mock_resource "google_compute_instance" {
+    defaults = { network_interface = { access_config = { nat_ip = "192.0.2.4", network_tier = "PREMIUM" } } }
+  }
+}
 mock_provider "local" {}
 mock_provider "tls" {}
 
