@@ -81,6 +81,14 @@ def machine_types():
                                       "memoryMb": 4096, "isSharedCpu": True}}]}
 
 
+def machine_prices():
+    return {"schema_version": 1, "source": "google-compute-price-table",
+            "url": "https://cloud.google.com/products/compute/pricing/general-purpose",
+            "currency": "USD", "collected_at": SNAPSHOT,
+            "records": [{"machine_type": "e2-medium", "region": "us-central1",
+                         "unit": "h", "model": "on_demand", "rate": "0.125"}]}
+
+
 def report(inv=None, prices=None, cfg=None, billed=None):
     return cost.generate(inv or inventory(), prices, cfg or config(), billed, {})
 
@@ -232,6 +240,26 @@ class CostReportTests(unittest.TestCase):
         self.assertEqual(lines[(VM, "boot_disk")]["quantity"], str(20 * 744))
         self.assertEqual(lines[(share, "capacity")]["quantity"], str(1024 * 744))
 
+    def test_dns_zone_hours_assume_continuous_full_hour_period(self):
+        inv, cfg, prices = inventory(), config(), catalog()
+        zone = "module.dns.google_dns_managed_zone.this"
+        inv["planned_values"]["root_module"]["resources"].append(resource(zone, "google_dns_managed_zone"))
+        binding = cfg["bindings"][VM].pop("cpu")
+        binding.pop("quantity")
+        binding.update(quantity_from="continuous_dns_zone", assumption="Zone exists throughout period")
+        cfg["bindings"][zone] = {"zone": binding}
+        line = next(item for item in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if item["address"] == zone and item["dimension"] == "zone")
+        self.assertEqual(line["quantity"], "744")
+        cfg["period"] = {"start": "2025-01-01T00:00:00Z", "end": "2025-01-01T01:30:00Z"}
+        line = next(item for item in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if item["address"] == zone and item["dimension"] == "zone")
+        self.assertIsNone(line["amount"])
+        cfg["period"] = {"start": "2025-01-01T00:30:00Z", "end": "2025-01-01T01:30:00Z"}
+        line = next(item for item in report(inv=inv, prices=prices, cfg=cfg)["estimates"]["lines"]
+                    if item["address"] == zone and item["dimension"] == "zone")
+        self.assertIsNone(line["amount"])
+
     def nat_scenario(self, dimension, sku_id):
         inv, cfg, prices = inventory(), config(), catalog()
         inv["planned_values"]["root_module"]["child_modules"][0]["resources"].append(
@@ -367,6 +395,64 @@ class CostReportTests(unittest.TestCase):
         machine["records"][0]["response"]["guestCpus"] = 0
         with self.assertRaises(cost.ReportError):
             cost.generate(inventory(), catalog(), config(), None, {}, machine)
+
+    def test_shared_core_price_table_uses_inventory_machine_and_period(self):
+        inv, cfg = inventory(), config()
+        vm = inv["planned_values"]["root_module"]["child_modules"][0]["resources"][0]
+        vm["values"] = {"machine_type": "e2-medium", "zone": "us-central1-a",
+                        "scheduling": [{"preemptible": False, "provisioning_model": "STANDARD"}]}
+        cfg["bindings"][VM] = {"instance": {"price_source": "e2_shared_core_table", "unit": "h",
+                                              "region": "us-central1", "as_of": SNAPSHOT,
+                                              "assumption": "Standard on-demand VM runs throughout period"}}
+        def line(table):
+            output = cost.generate(inv, None, cfg, None, {}, machine_prices_document=table)
+            return next(item for item in output["estimates"]["lines"] if item["dimension"] == "instance")
+        self.assertEqual(line(machine_prices())["quantity"], "744")
+        self.assertEqual(line(machine_prices())["amount"], "93.000")
+        self.assertIsNone(line(None)["amount"])
+        vm["values"]["zone"] = "us-east1-b"
+        self.assertIsNone(line(machine_prices())["amount"])
+        vm["values"]["zone"] = "us-central1-a"
+        vm["values"]["machine_type"] = "e2-standard-2"
+        self.assertIsNone(line(machine_prices())["amount"])
+        vm["values"]["machine_type"] = "e2-medium"
+        vm["values"]["scheduling"][0]["provisioning_model"] = "SPOT"
+        self.assertIsNone(line(machine_prices())["amount"])
+        cfg["bindings"][VM]["cpu"] = config()["bindings"][VM]["cpu"]
+        with self.assertRaises(cost.ReportError):
+            line(machine_prices())
+
+    def test_shared_core_price_table_rejects_bad_evidence(self):
+        table = machine_prices()
+        table["records"].append(copy.deepcopy(table["records"][0]))
+        with self.assertRaises(cost.ReportError):
+            cost.generate(inventory(), None, config(), None, {}, machine_prices_document=table)
+        table = machine_prices()
+        table["records"][0]["rate"] = "-1"
+        with self.assertRaises(cost.ReportError):
+            cost.generate(inventory(), None, config(), None, {}, machine_prices_document=table)
+        table = machine_prices()
+        table["currency"] = "EUR"
+        with self.assertRaises(cost.ReportError):
+            cost.generate(inventory(), None, config(), None, {}, machine_prices_document=table)
+
+    def test_shared_core_price_groups_keep_machine_types_separate(self):
+        inv, cfg, table = inventory(), config(), machine_prices()
+        resources = inv["planned_values"]["root_module"]["child_modules"][0]["resources"]
+        resources[0]["values"] = {"machine_type": "e2-medium", "zone": "us-central1-a"}
+        vm2 = "google_compute_instance.second"
+        resources.append(resource(vm2, "google_compute_instance",
+                                  {"machine_type": "e2-small", "zone": "us-central1-b"}))
+        table["records"].append({"machine_type": "e2-small", "region": "us-central1",
+                                 "unit": "h", "model": "on_demand", "rate": "0.0625"})
+        binding = {"price_source": "e2_shared_core_table", "unit": "h", "region": "us-central1",
+                   "as_of": SNAPSHOT, "assumption": "Standard VMs run throughout period"}
+        cfg["bindings"] = {VM: {"instance": binding}, vm2: {"instance": copy.deepcopy(binding)}}
+        output = cost.generate(inv, None, cfg, None, {}, machine_prices_document=table)
+        groups = [group for group in output["estimates"]["groups"]
+                  if group["dimension"] == "instance" and group["machine_type"]]
+        self.assertEqual({group["machine_type"] for group in groups}, {"e2-medium", "e2-small"})
+        self.assertEqual({group["resource_count"] for group in groups}, {1})
 
     def test_rejects_mismatched_unit_region_category_and_time(self):
         for field, value in (("unit", "GiBy"), ("region", "europe-west1"),
@@ -525,17 +611,19 @@ class CostReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name, value in (("inventory", inventory()), ("config", config()), ("prices", catalog()),
-                                ("machine-types", machine_types())):
+                                ("machine-types", machine_types()), ("machine-prices", machine_prices())):
                 (root / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
             cmd = [sys.executable, str(ROOT / "scripts/cost_report.py"), "--inventory", str(root / "inventory.json"),
                    "--config", str(root / "config.json"), "--prices", str(root / "prices.json"),
                    "--machine-types", str(root / "machine-types.json"),
+                   "--machine-prices", str(root / "machine-prices.json"),
                    "--output", str(root / "report")]
             for _ in range(2):
                 subprocess.run(cmd, check=True, capture_output=True, text=True)
                 output = json.loads((root / "report.json").read_text())
                 self.assertEqual(output["estimates"]["priced_subtotal"], "1.250")
                 self.assertIn("machine_types", output["metadata"]["input_sha256"])
+                self.assertIn("machine_prices", output["metadata"]["input_sha256"])
                 self.assertIn("inventory", (root / "report.csv").read_text())
                 self.assertIn("incomplete", (root / "report.txt").read_text())
             original = (root / "inventory.json").read_bytes()
@@ -548,16 +636,18 @@ class CostReportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name, value in (("inventory", inventory()), ("config", config()), ("prices", catalog()),
-                                ("machine-types", machine_types())):
+                                ("machine-types", machine_types()), ("machine-prices", machine_prices())):
                 (root / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
             env = dict(os.environ, PREFIX="example", INVENTORY=str(root / "inventory.json"),
                        COST_CONFIG=str(root / "config.json"), PRICES=str(root / "prices.json"), BILLING="",
                        MACHINE_TYPES=str(root / "machine-types.json"),
+                       MACHINE_PRICES=str(root / "machine-prices.json"),
                        COST_REPORT_OUTPUT=str(root / "report"))
             subprocess.run(["make", "cost-report"], cwd=ROOT, env=env, check=True, capture_output=True, text=True)
             output = json.loads((root / "report.json").read_text())
             self.assertEqual(output["estimates"]["priced_subtotal"], "1.250")
             self.assertIn("machine_types", output["metadata"]["input_sha256"])
+            self.assertIn("machine_prices", output["metadata"]["input_sha256"])
             env["PREFIX"] = "../bad"
             self.assertNotEqual(subprocess.run(["make", "cost-report"], cwd=ROOT, env=env,
                                                capture_output=True).returncode, 0)

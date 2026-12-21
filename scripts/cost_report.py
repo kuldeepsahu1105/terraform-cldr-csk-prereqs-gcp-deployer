@@ -86,7 +86,7 @@ def read(path):
 
 
 DIMENSIONS = {
-    "google_compute_instance": ("cpu", "memory", "boot_disk", "public_ipv4"),
+    "google_compute_instance": ("cpu", "memory", "boot_disk", "public_ipv4", "instance"),
     "google_compute_address": ("unused_ipv4",),
     "google_filestore_instance": ("capacity",),
     "google_compute_router_nat": ("nat", "data_processed", "nat_public_ipv4"),
@@ -186,6 +186,67 @@ def machine_types(document):
         result[identity] = {"guest_vcpus": cpus, "memory_mb": memory, "shared_cpu": shared,
                             "source": "compute-machine-types", "collected_at": document["collected_at"]}
     return result
+
+
+def machine_prices(document, currency):
+    if document is None:
+        return {}, None
+    require(isinstance(document, dict) and document.get("schema_version") == 1
+            and document.get("source") == "google-compute-price-table",
+            "unsupported machine price table envelope")
+    collected = timestamp(document.get("collected_at"))
+    require(collected <= now() and document.get("currency") == currency and currency == "USD",
+            "machine price table must be a non-future USD snapshot")
+    require(document.get("url") == "https://cloud.google.com/products/compute/pricing/general-purpose",
+            "machine price table source URL mismatch")
+    records = document.get("records")
+    require(isinstance(records, list), "machine price table records must be a list")
+    result = {}
+    for record in records:
+        require(isinstance(record, dict) and set(record) == {"machine_type", "region", "unit", "model", "rate"},
+                "invalid machine price table record")
+        machine, region = record["machine_type"], record["region"]
+        require(machine in ("e2-micro", "e2-small", "e2-medium")
+                and isinstance(region, str) and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)+", region)
+                and record["unit"] == "h" and record["model"] == "on_demand",
+                "unsupported machine price table record")
+        key = (machine, region)
+        require(key not in result, "duplicate machine price table record")
+        result[key] = number(record["rate"], "machine price rate")
+    return result, document["collected_at"]
+
+
+def instance_table_price(item, binding, rates, collected):
+    require(set(binding) == {"price_source", "unit", "region", "as_of", "assumption"}
+            and binding["price_source"] == "e2_shared_core_table" and binding["unit"] == "h",
+            "invalid shared-core machine price binding")
+    as_of = timestamp(binding["as_of"])
+    require(as_of <= now(), "machine price snapshot time is in the future")
+    if collected is not None:
+        require(as_of == timestamp(collected), "machine price as_of must match collection time")
+    values = item["values"]
+    machine, zone = values.get("machine_type"), values.get("zone")
+    region = binding["region"]
+    require(isinstance(region, str) and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)+", region),
+            "invalid machine price region")
+    if not isinstance(zone, str) or not re.fullmatch(re.escape(region) + r"-[a-z]", zone):
+        return None, "VM zone is unknown or does not match the price region."
+    if machine not in ("e2-micro", "e2-small", "e2-medium"):
+        return None, "Machine type is unknown or not a supported E2 shared-core type."
+    scheduling = values.get("scheduling")
+    if scheduling is not None:
+        if not isinstance(scheduling, list) or len(scheduling) != 1 or not isinstance(scheduling[0], dict):
+            return None, "VM scheduling is unknown."
+        schedule = scheduling[0]
+        if (schedule.get("preemptible") not in (None, False)
+                or schedule.get("provisioning_model") not in (None, "", "STANDARD")):
+            return None, "VM scheduling is not standard on-demand."
+    rate = rates.get((machine, region))
+    if rate is None:
+        return None, "Machine price is missing from the recorded table."
+    return {"sku": None, "source": "google-compute-price-table", "machine_type": machine,
+            "region": region, "unit": "h", "rate": str(rate), "as_of": binding["as_of"],
+            "coverage": "latest_snapshot", "model": "on_demand"}, None
 
 
 def resource_summary(item, machines):
@@ -408,7 +469,8 @@ def nat_address_ids(addresses):
 
 def inventory_quantity(item, dimension, binding, config, items):
     source = binding.get("quantity_from")
-    require(source in ("inventory_capacity", "continuous_public_ipv4", "nat_vm_hours", "nat_ip_hours"),
+    require(source in ("inventory_capacity", "continuous_public_ipv4", "nat_vm_hours", "nat_ip_hours",
+                       "continuous_dns_zone"),
             "unsupported quantity_from")
     require("quantity" not in binding, "quantity and quantity_from are mutually exclusive")
     start, end = period(config["period"])
@@ -416,6 +478,13 @@ def inventory_quantity(item, dimension, binding, config, items):
     nanos = ((elapsed.days * 86400 + elapsed.seconds) * 1000000000 + end[1] - start[1])
     hours = Decimal(nanos) / Decimal(3600000000000)
     values, kind = item["values"], item["type"]
+    if source == "continuous_dns_zone":
+        require(kind == "google_dns_managed_zone" and dimension == "zone" and binding.get("unit") == "h",
+                "continuous_dns_zone requires a managed DNS zone hourly SKU")
+        if (hours != hours.to_integral_value() or start[1] or end[1]
+                or start[0].minute or start[0].second or end[0].minute or end[0].second):
+            return None, "DNS zone hours require hour-aligned period boundaries."
+        return hours, None
     if source in ("nat_vm_hours", "nat_ip_hours"):
         expected_dimension = "nat" if source == "nat_vm_hours" else "nat_public_ipv4"
         require(kind == "google_compute_router_nat" and dimension == expected_dimension
@@ -560,7 +629,7 @@ def actuals(document, config, addresses):
             "reason": "Project-scoped export, not a finalized invoice; resource mappings are operator assertions."}
 
 
-def generate(inventory, prices, config, billing, hashes, machine_types_document=None):
+def generate(inventory, prices, config, billing, hashes, machine_types_document=None, machine_prices_document=None):
     require(isinstance(config, dict) and config.get("schema_version") == 1, "unsupported config version")
     text(config.get("project_id"), "project ID")
     currency = config.get("currency")
@@ -568,6 +637,7 @@ def generate(inventory, prices, config, billing, hashes, machine_types_document=
     estimate_period = period(config.get("period"))
     items, inventory_kind = resources(inventory)
     machines = machine_types(machine_types_document)
+    machine_rates, machine_collected = machine_prices(machine_prices_document, currency)
     skus, collected = catalog(prices, currency)
     bindings = config.get("bindings", {})
     require(isinstance(bindings, dict), "bindings must be an object")
@@ -585,6 +655,8 @@ def generate(inventory, prices, config, billing, hashes, machine_types_document=
         configured = bindings.get(address, {})
         require(isinstance(configured, dict) and set(configured) <= set(DIMENSIONS.get(kind, ())),
                 f"{address}: unknown dimensions")
+        require(not ("instance" in configured and ("cpu" in configured or "memory" in configured)),
+                f"{address}: instance price cannot be combined with CPU or memory prices")
         for dimension in DIMENSIONS.get(kind, ()):
             binding = configured.get(dimension)
             line = {"address": address, "dimension": dimension, "amount": None, "quantity": None,
@@ -594,28 +666,39 @@ def generate(inventory, prices, config, billing, hashes, machine_types_document=
                 require(isinstance(binding, dict), f"{address}: invalid binding")
                 require(set(binding) <= {"sku", "unit", "quantity", "quantity_from", "region", "category",
                                          "as_of", "assumption", "tier_scope_usage", "tier_scope_period",
-                                         "tier_scope_complete", "sku_match", "nat_vm_count"},
+                                         "tier_scope_complete", "sku_match", "nat_vm_count", "price_source"},
                         f"{address}: unknown binding fields")
+                require(dimension == "instance" or "price_source" not in binding,
+                        f"{address}: machine price source requires instance dimension")
                 if dimension == "unused_ipv4":
                     require(inventory_kind == "deployed" and item["values"].get("users") == [],
                             f"{address}: unused IPv4 requires deployed state with known empty users; "
                             "attached addresses belong to VM")
                 assumption = text(binding.get("assumption"), "usage assumption")
                 unit = text(binding.get("unit"), "usage unit")
-                if "quantity_from" in binding:
+                if dimension == "instance":
+                    start, end = estimate_period
+                    elapsed = end[0] - start[0]
+                    quantity = Decimal((elapsed.days * 86400 + elapsed.seconds) * 1000000000
+                                       + end[1] - start[1]) / Decimal(3600000000000)
+                    quantity_reason = None
+                elif "quantity_from" in binding:
                     quantity, quantity_reason = inventory_quantity(item, dimension, binding, config, items)
                 else:
                     quantity = number(binding.get("quantity"), "usage quantity")
                     quantity_reason = None
                 resolved, resolve_reason = binding, None
-                if "sku_match" in binding:
+                if dimension == "instance":
+                    selected, price_reason = instance_table_price(item, binding, machine_rates, machine_collected)
+                elif "sku_match" in binding:
                     resolved, resolve_reason = nat_binding(item, dimension, binding, skus)
-                if resolved is None:
-                    selected, price_reason = None, resolve_reason
-                else:
-                    selected, price_reason = price(resolved, skus, currency, collected, estimate_period)
-                    if selected and "sku_match" in binding:
-                        selected["match_method"] = "documented_public_nat"
+                if dimension != "instance":
+                    if resolved is None:
+                        selected, price_reason = None, resolve_reason
+                    else:
+                        selected, price_reason = price(resolved, skus, currency, collected, estimate_period)
+                        if selected and "sku_match" in binding:
+                            selected["match_method"] = "documented_public_nat"
                 reason = quantity_reason or price_reason
                 line.update(quantity=str(quantity) if quantity is not None else None, unit=unit,
                             assumption=assumption, price=selected, reason=reason)
@@ -641,13 +724,15 @@ def generate(inventory, prices, config, billing, hashes, machine_types_document=
     for line in lines:
         selected = line["price"]
         key = (by_address[line["address"]]["type"], line["dimension"], line["unit"],
-               selected["sku"] if selected else None)
+               selected["sku"] if selected else None, selected.get("region") if selected else None,
+               selected.get("machine_type") if selected else None)
         groups.setdefault(key, []).append(line)
     rollups = []
-    for (kind, dimension, unit, sku), group in groups.items():
+    for (kind, dimension, unit, sku, region, machine), group in groups.items():
         amounts = [Decimal(line["amount"]) for line in group if line["amount"] is not None]
         quantities = [Decimal(line["quantity"]) for line in group if line["quantity"] is not None]
         rollups.append({"type": kind, "dimension": dimension, "unit": unit, "sku": sku,
+                        "region": region, "machine_type": machine,
                         "resource_count": len(group), "addresses": [line["address"] for line in group],
                         "quantity": str(sum(quantities, Decimal(0))) if len(quantities) == len(group) else None,
                         "priced_subtotal": str(sum(amounts, Decimal(0))) if amounts else None,
@@ -738,10 +823,11 @@ def main():
     parser.add_argument("--prices", help="Recorded Cloud Billing Catalog JSON envelope")
     parser.add_argument("--billing", help="Recorded BigQuery billing export JSON envelope")
     parser.add_argument("--machine-types", help="Recorded Compute Engine machineTypes.get JSON envelope")
+    parser.add_argument("--machine-prices", help="Recorded Compute Engine public machine price table")
     parser.add_argument("--output", required=True, help="Output base path (adds .json, .csv and .txt)")
     args = parser.parse_args()
     documents, hashes, paths = {}, {}, set()
-    for name in ("inventory", "config", "prices", "billing", "machine_types"):
+    for name in ("inventory", "config", "prices", "billing", "machine_types", "machine_prices"):
         path = getattr(args, name)
         if path:
             paths.add(Path(path).resolve())
@@ -749,6 +835,7 @@ def main():
         else:
             documents[name] = None
     documents["machine_types_document"] = documents.pop("machine_types")
+    documents["machine_prices_document"] = documents.pop("machine_prices")
     write_reports(args.output, render(generate(**documents, hashes=hashes)), paths)
 
 

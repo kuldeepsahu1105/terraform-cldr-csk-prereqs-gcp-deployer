@@ -2,7 +2,7 @@ SHELL := /usr/bin/env bash
 
 .PHONY: init fmt fmt-check validate dashboard-test test test-cost-report cost-report safety plan apply docs clean
 
-export PREFIX WORKSPACE YAML_CONFIG PLAN_FILE TF INVENTORY PRICES COST_CONFIG BILLING MACHINE_TYPES COST_REPORT_OUTPUT
+export PREFIX WORKSPACE YAML_CONFIG PLAN_FILE TF INVENTORY PRICES COST_CONFIG BILLING MACHINE_TYPES MACHINE_PRICES COST_REPORT_OUTPUT
 
 init:
 	terraform init -backend=false
@@ -28,6 +28,7 @@ cost-report:
 	if [[ -n "$${PRICES:-}" ]]; then args+=(--prices "$$PRICES"); fi; \
 	if [[ -n "$${BILLING:-}" ]]; then args+=(--billing "$$BILLING"); fi; \
 	if [[ -n "$${MACHINE_TYPES:-}" ]]; then args+=(--machine-types "$$MACHINE_TYPES"); fi; \
+	if [[ -n "$${MACHINE_PRICES:-}" ]]; then args+=(--machine-prices "$$MACHINE_PRICES"); fi; \
 	python3 scripts/cost_report.py "$${args[@]}"
 
 test: init dashboard-test
