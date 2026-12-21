@@ -428,6 +428,20 @@ variable "bastion_ssh_private_key_file" {
   }
 }
 
+variable "bastion_generated_key_path" {
+  description = "Optional normalized absolute path for the Terraform-managed generated bastion SSH key; preserve the existing state filename when moving a checkout."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.bastion_generated_key_path == null ? true : (var.bastion_generated_key_path != "" && abspath(var.bastion_generated_key_path) == var.bastion_generated_key_path)
+    error_message = "bastion_generated_key_path must be null or a normalized absolute path."
+  }
+  validation {
+    condition     = var.bastion_generated_key_path == null || var.bastion_ssh_private_key_file == null
+    error_message = "bastion_generated_key_path cannot be combined with bastion_ssh_private_key_file."
+  }
+}
+
 variable "bastion_ssh_users" {
   description = "Conditional. When enable_bastion=true, add user:, group:, or serviceAccount: members that need OS Login/IAP access."
   type        = set(string)

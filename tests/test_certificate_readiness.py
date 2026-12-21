@@ -12,6 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/check-ccf-certificate.py"
+PUBLISH = ROOT / "scripts/publish-ccf-certificate-dns.py"
 AUTH = "projects/example-project/locations/global/dnsAuthorizations/demo-ccf-dns-auth"
 CERT = "projects/example-project/locations/global/certificates/demo-ccf-cert"
 DOMAINS = ["demo.example.com", "*.demo.example.com"]
@@ -129,6 +130,127 @@ else:
         result = self.run_check("--dns-only")
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("visible", result.stdout)
+
+
+class CertificateDnsPublicationTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.output = self.root / "output.json"
+        self.zone = self.root / "zone.json"
+        self.records = self.root / "records.json"
+        self.auth = self.root / "auth.json"
+        self.trace = self.root / "trace"
+        self.output.write_text(json.dumps({"authorization_id": AUTH, "certificate_id": None,
+                                           "domains": DOMAINS, "dns_record": RECORD}))
+        self.zone.write_text(json.dumps({"name": "public-zone", "visibility": "public",
+                                         "dnsName": "demo.example.com."}))
+        self.auth.write_text(json.dumps({"name": AUTH, "domain": DOMAINS[0], "dnsResourceRecord": RECORD}))
+        self.records.write_text("[]")
+        binary = self.root / "gcloud"
+        binary.write_text(f"""#!{sys.executable}
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["TRACE"], "a") as out:
+    out.write(" ".join(args) + "\\n")
+if args[:3] == ["certificate-manager", "dns-authorizations", "describe"]:
+    print(open(os.environ["AUTH"]).read())
+elif args[:3] == ["dns", "managed-zones", "describe"]:
+    print(open(os.environ["ZONE"]).read())
+elif args[:3] == ["dns", "record-sets", "list"]:
+    if os.environ.get("FAIL_LIST"):
+        sys.exit(1)
+    print(open(os.environ["RECORDS"]).read())
+elif args[:3] == ["dns", "record-sets", "create"]:
+    if os.environ.get("RACE"):
+        with open(os.environ["RECORDS"], "w") as out:
+            json.dump([{{"name": args[3], "type": "CNAME", "rrdatas": ["racer.example.com."]}}], out)
+        sys.exit(1)
+    if json.load(open(os.environ["RECORDS"])):
+        sys.exit(1)
+    record = {{"name": args[3], "type": "CNAME", "rrdatas": [next(x.split("=", 1)[1] for x in args if x.startswith("--rrdatas="))]}}
+    with open(os.environ["RECORDS"], "w") as out:
+        json.dump([record], out)
+    print(json.dumps(record))
+else:
+    sys.exit(2)
+""")
+        binary.chmod(0o700)
+        self.env = {**os.environ, "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}",
+                    "AUTH": str(self.auth), "ZONE": str(self.zone), "RECORDS": str(self.records),
+                    "TRACE": str(self.trace)}
+
+    def publish(self, *args, env=None):
+        return subprocess.run([sys.executable, str(PUBLISH), "--certificate-output", str(self.output),
+                               "--zone", "public-zone", "--zone-project", "example-project", *args],
+                              text=True, capture_output=True, env=env or self.env)
+
+    def test_preview_create_and_rerun_never_adopt(self):
+        preview = self.publish()
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn("Would create", preview.stdout)
+        self.assertEqual(json.loads(self.records.read_text()), [])
+        created = self.publish("--apply")
+        self.assertEqual(created.returncode, 0, created.stderr)
+        self.assertIn("CNAME created", created.stdout)
+        record = json.loads(self.records.read_text())
+        rerun = self.publish("--apply")
+        self.assertEqual(rerun.returncode, 0, rerun.stderr)
+        self.assertIn("not modified or adopted", rerun.stdout)
+        self.assertEqual(json.loads(self.records.read_text()), record)
+        trace = self.trace.read_text()
+        self.assertEqual(trace.count("dns record-sets create"), 1)
+        self.assertNotIn("dns record-sets delete", trace)
+        self.assertNotIn("dns record-sets update", trace)
+
+    def test_conflict_and_atomic_create_race_do_not_overwrite(self):
+        for conflict in (
+            [{"name": RECORD["name"], "type": "CNAME", "rrdatas": ["other.example.com."]}],
+            [{"name": RECORD["name"], "type": "TXT", "rrdatas": ['"existing"']}],
+        ):
+            self.records.write_text(json.dumps(conflict))
+            result = self.publish("--apply")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("conflicts", result.stderr)
+            self.assertEqual(json.loads(self.records.read_text()), conflict)
+        self.assertNotIn("dns record-sets create", self.trace.read_text())
+        self.records.write_text("[]")
+        result = self.publish("--apply", env={**self.env, "RACE": "1"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("outcome is uncertain", result.stderr)
+        self.assertEqual(json.loads(self.records.read_text())[0]["rrdatas"], ["racer.example.com."])
+
+    def test_existing_matching_unmanaged_record_is_not_adopted(self):
+        record = [{"name": RECORD["name"], "type": "CNAME", "rrdatas": [RECORD["data"]]}]
+        self.records.write_text(json.dumps(record))
+        result = self.publish("--apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("not modified or adopted", result.stdout)
+        self.assertEqual(json.loads(self.records.read_text()), record)
+        self.assertNotIn("dns record-sets create", self.trace.read_text())
+
+    def test_private_wrong_zone_and_list_failure_never_create(self):
+        for zone in (
+            {"name": "public-zone", "visibility": "private", "dnsName": "demo.example.com."},
+            {"name": "public-zone", "visibility": "public", "dnsName": "other.example.com."},
+            {"name": "other-zone", "visibility": "public", "dnsName": "demo.example.com."},
+        ):
+            self.zone.write_text(json.dumps(zone))
+            self.assertNotEqual(self.publish("--apply").returncode, 0)
+        self.zone.write_text(json.dumps({"name": "public-zone", "visibility": "public",
+                                         "dnsName": "demo.example.com."}))
+        self.assertNotEqual(self.publish("--apply", env={**self.env, "FAIL_LIST": "1"}).returncode, 0)
+        self.assertNotIn("dns record-sets create", self.trace.read_text())
+
+    def test_stale_authorization_never_creates_record(self):
+        auth = json.loads(self.auth.read_text())
+        auth["dnsResourceRecord"]["data"] = "different.example.com."
+        self.auth.write_text(json.dumps(auth))
+        result = self.publish("--apply")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match", result.stderr)
+        self.assertNotIn("dns record-sets create", self.trace.read_text())
 
 
 if __name__ == "__main__":
