@@ -72,26 +72,45 @@ The default Route 53 parent delegation also requires explicit AWS access key and
 
 ## 📋 3. Validate and plan
 
-Run from the repository root:
+Run from the repository root. Validate with **Make**:
 
 ```bash
 make validate
 make safety
 ```
 
-`make validate` uses backend-free initialization; it does not configure protected state. Configure the intended backend and select the **existing** workspace before planning:
+Or use **Terraform** and the safety script directly:
+
+```bash
+terraform init -backend=false
+terraform fmt -check -recursive
+terraform validate
+./scripts/check-sensitive-artifacts.sh
+```
+
+Both validation paths use backend-free initialization; neither configures protected state. Configure the intended backend and select the **existing** workspace before planning:
 
 ```bash
 terraform init
 terraform workspace show
 ```
 
-For HCL inputs:
+`make init` is backend-free and is not a substitute for this live backend initialization.
+
+For HCL inputs, create a saved plan with **Terraform**:
 
 ```bash
 terraform plan -out=reviewed.tfplan
 terraform show reviewed.tfplan
 ```
+
+Or preview with **Make**:
+
+```bash
+make plan
+```
+
+With `YAML_CONFIG` and `PLAN_FILE` unset, `make plan` does not save a plan. `make apply` below creates a fresh plan for review instead of applying this preview.
 
 For YAML, first migrate and safely store any `terraform.tfvars`, `terraform.tfvars.json` and `*.auto.tfvars[.json]` outside the root; the wrapper rejects them. Unset `TF_CLI_ARGS`, `TF_CLI_ARGS_show`, `TF_CLI_ARGS_plan` and `TF_CLI_ARGS_apply`. Replace the example prefix and workspace with the YAML prefix and the **already selected** workspace:
 
@@ -100,19 +119,31 @@ make plan PREFIX=awcdev WORKSPACE=default YAML_CONFIG=terraform-inputs.awcdev.ya
 terraform show reviewed.tfplan
 ```
 
-Use a new plan filename for each run. Keep its `.binding.json` file with the plan. [YAML preparation and saved-plan details](docs/gcp-detailed-reference.md#alternative-yaml-saved-plan-workflow) include input precedence and safety limits.
+Use a new plan filename for each run. Keep its `.binding.json` file with the plan. Terraform does not accept YAML directly as a variable file; use HCL for the direct Terraform path or the Make wrapper for YAML and its bastion and plan-binding checks. See [YAML preparation and saved-plan details](docs/gcp-detailed-reference.md#alternative-yaml-saved-plan-workflow).
 
 Review the project, workspace, costs, ingress, DNS ownership, credentials and every proposed change. Stop on errors or failed-check warnings. Never approve unexpected bastion updates, replacement or deletion. Protect the saved plan.
 
 ## ✅ 4. Apply and verify
 
-Only after explicit approval of that exact, current plan, apply an **HCL** plan:
+After explicit approval, apply an **HCL saved plan** with Terraform:
 
 ```bash
 terraform apply reviewed.tfplan
 ```
 
-For a YAML plan, use `make apply PREFIX=awcdev WORKSPACE=default PLAN_FILE=reviewed.tfplan` instead of `terraform apply`; use the same prefix and workspace as the plan.
+Or use Make with HCL inputs and `YAML_CONFIG` and `PLAN_FILE` unset; it creates a **new** plan that must be reviewed and approved:
+
+```bash
+make apply
+```
+
+For a YAML saved plan, use the Make wrapper to preserve its safety checks:
+
+```bash
+make apply PREFIX=awcdev WORKSPACE=default PLAN_FILE=reviewed.tfplan
+```
+
+Use the same prefix and workspace as the YAML plan. Do not pass an HCL saved plan to this wrapper: its required binding is created only by the YAML workflow.
 
 Then inspect the handoff outputs:
 
