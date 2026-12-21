@@ -37,6 +37,7 @@ test: init dashboard-test
 	python3 tests/test_guarded_bastion.py
 	python3 tests/test_bastion_lifecycle.py
 	python3 tests/test_bastion_operations.py
+	python3 tests/test_certificate_readiness.py
 	bash tests/cloud_dns_sync.sh
 	python3 tests/test_ingress_remediation.py
 	python3 tests/test_yaml_plan.py

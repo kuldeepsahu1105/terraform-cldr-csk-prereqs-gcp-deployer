@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Exercise read-only certificate validation with offline command fixtures."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/check-ccf-certificate.py"
+AUTH = "projects/example-project/locations/global/dnsAuthorizations/demo-ccf-dns-auth"
+CERT = "projects/example-project/locations/global/certificates/demo-ccf-cert"
+DOMAINS = ["demo.example.com", "*.demo.example.com"]
+RECORD = {"name": "_acme-challenge_x.demo.example.com.", "type": "CNAME",
+          "data": "token.authorize.certificatemanager.goog."}
+
+
+class CertificateReadinessTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.output = self.root / "output.json"
+        self.auth = self.root / "auth.json"
+        self.cert = self.root / "cert.json"
+        self.trace = self.root / "trace"
+        self.output.write_text(json.dumps({"authorization_id": AUTH, "certificate_id": CERT,
+                                           "domains": DOMAINS, "dns_record": RECORD}))
+        self.auth.write_text(json.dumps({"name": AUTH, "domain": DOMAINS[0], "dnsResourceRecord": RECORD}))
+        self.cert.write_text(json.dumps({"name": CERT, "managed": {"domains": DOMAINS,
+                                          "dnsAuthorizations": [AUTH], "state": "ACTIVE"}}))
+        self.executable("gcloud", """import json, os, sys
+with open(os.environ["TRACE"], "a") as out:
+    out.write("gcloud " + " ".join(sys.argv[1:]) + "\\n")
+print(open(os.environ["AUTH" if sys.argv[2] == "dns-authorizations" else "CERT"]).read())
+""")
+        self.executable("dig", """import os, sys
+with open(os.environ["TRACE"], "a") as out:
+    out.write("dig " + " ".join(sys.argv[1:]) + "\\n")
+print(os.environ["DIG_RESULT"])
+""")
+        self.env = {**os.environ, "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}",
+                    "AUTH": str(self.auth), "CERT": str(self.cert), "TRACE": str(self.trace),
+                    "DIG_RESULT": RECORD["data"]}
+
+    def executable(self, name, body):
+        path = self.root / name
+        path.write_text(f"#!{sys.executable}\n{body}")
+        path.chmod(0o700)
+
+    def run_check(self, *args, env=None):
+        return subprocess.run([sys.executable, str(SCRIPT), "--certificate-output", str(self.output),
+                               "--resolver", "192.0.2.53", *args],
+                              text=True, capture_output=True, env=env or self.env)
+
+    def test_dns_and_active_certificate(self):
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ACTIVE", result.stdout)
+        trace = self.trace.read_text().splitlines()
+        self.assertEqual(len(trace), 3)
+        self.assertIn("@192.0.2.53", trace[1])
+        self.assertIn("certificates describe", trace[2])
+
+    def test_dns_only_before_certificate_creation(self):
+        output = json.loads(self.output.read_text())
+        output["certificate_id"] = None
+        self.output.write_text(json.dumps(output))
+        self.assertNotEqual(self.run_check().returncode, 0)
+        result = self.run_check("--dns-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("certificates describe", self.trace.read_text())
+
+    def test_missing_dns_and_unready_or_failed_certificate(self):
+        result = self.run_check(env={**self.env, "DIG_RESULT": ""})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Timed out", result.stderr)
+        for state in ("PROVISIONING", "FAILED", "UNEXPECTED"):
+            cert = json.loads(self.cert.read_text())
+            cert["managed"]["state"] = state
+            self.cert.write_text(json.dumps(cert))
+            result = self.run_check()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("FAILED" if state == "FAILED" else
+                          "Timed out" if state == "PROVISIONING" else "unknown", result.stderr)
+
+    def test_waits_until_dns_is_visible(self):
+        self.executable("dig", """import os
+from pathlib import Path
+marker = Path(os.environ["TRACE"] + ".once")
+if marker.exists():
+    print(os.environ["DIG_RESULT"])
+else:
+    marker.touch()
+""")
+        result = self.run_check("--dns-only", "--wait-seconds", "3", "--poll-seconds", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(Path(str(self.trace) + ".once").exists())
+
+    def test_rejects_mismatched_remote_and_invalid_inputs(self):
+        auth = json.loads(self.auth.read_text())
+        auth["dnsResourceRecord"]["data"] = "other.example.com."
+        self.auth.write_text(json.dumps(auth))
+        self.assertNotEqual(self.run_check().returncode, 0)
+        self.auth.write_text(json.dumps({"name": AUTH, "domain": None, "dnsResourceRecord": RECORD}))
+        self.assertNotEqual(self.run_check().returncode, 0)
+        output = json.loads(self.output.read_text())
+        output["certificate_id"] = CERT.replace("example-project", "other-project")
+        self.output.write_text(json.dumps(output))
+        result = self.run_check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("projects do not match", result.stderr)
+
+    def test_rejects_different_certificate_authorization_and_resolver_name(self):
+        cert = json.loads(self.cert.read_text())
+        cert["managed"]["dnsAuthorizations"] = ["projects/example-project/locations/global/dnsAuthorizations/other"]
+        self.cert.write_text(json.dumps(cert))
+        self.assertNotEqual(self.run_check().returncode, 0)
+        result = self.run_check("--resolver", "resolver.example.com")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not appear to be an IPv4 or IPv6 address", result.stderr)
+
+    def test_command_failures_do_not_report_success(self):
+        self.executable("gcloud", "raise SystemExit(1)\n")
+        result = self.run_check("--dns-only")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("visible", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
