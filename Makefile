@@ -26,6 +26,7 @@ test: init dashboard-test
 	python3 tests/test_bastion_lifecycle.py
 	python3 tests/test_ingress_remediation.py
 	python3 tests/test_yaml_plan.py
+	python3 tests/test_cost_report.py
 	terraform test -test-directory=tests/sample-profile -var-file=terraform.tfvars.sample
 	terraform init -backend=false -test-directory=tests/bastion-bootstrap
 	terraform test -test-directory=tests/bastion-bootstrap

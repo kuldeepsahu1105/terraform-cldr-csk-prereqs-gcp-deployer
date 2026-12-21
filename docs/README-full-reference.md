@@ -211,6 +211,8 @@ Cloud DNS supports public and private zones. The default CCF zones and their par
 
 `generated/<prefix>-csk-prerequisites.json` contains only non-secret project, network, identity, object storage, Filestore, DNS, and feature metadata. `generated/<prefix>-cost-assumptions.md` identifies cost drivers and optionally estimates bastion compute, boot disk, public IPv4 and Filestore capacity using operator-supplied rates. `terraform output -json modeled_costs` exposes those modeled components from the last applied state. Neither retrieves prices, determines actual usage, nor estimates total deployment cost.
 
+The separate [offline cost report](cost-report.md) reads Terraform plan/state JSON, recorded public catalog pages and optional billing export rows; it does not change infrastructure or the Terraform artifacts.
+
 Root outputs provide semantic deployment surfaces for the network/subnets/firewalls, regional NAT status, object and NFS storage, DNS zones/delegation, identity IDs and role scopes, bastion/admin access, prerequisite/cost file paths, sensitive credential-bundle path, non-secret bundle status, and hosted CCF registration status.
 
 ## Feature dependencies
