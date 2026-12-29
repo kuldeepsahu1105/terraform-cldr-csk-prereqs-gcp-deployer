@@ -4,6 +4,15 @@ SHELL := /usr/bin/env bash
 
 export PREFIX WORKSPACE YAML_CONFIG PLAN_FILE TF INVENTORY PRICES COST_CONFIG BILLING MACHINE_TYPES MACHINE_PRICES COST_REPORT_OUTPUT
 
+.DEFAULT_GOAL := help
+
+.PHONY: help man
+help:
+	@bash scripts/man.sh
+
+man:
+	@bash scripts/man.sh "$(TOPIC)"
+
 init:
 	terraform init -backend=false
 

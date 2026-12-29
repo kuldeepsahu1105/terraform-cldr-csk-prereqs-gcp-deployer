@@ -6,6 +6,7 @@ Notable changes to this project are recorded here.
 
 ### Added
 
+- Added `make help` and `make man [TOPIC=...]`, a man-style operator manual (`docs/MANUAL.md`).
 - Added optional Filestore NFS support, Cloud DNS child-zone delegation, and a dry-run-first Cloud DNS CNAME synchronization helper.
 - Added deployment guidance for Terraform automation, Google Cloud Console, and `gcloud`.
 - Added a Cloudera Cloud Factory Shared VPC guide covering host/service project boundaries, IAM scopes, JSON-key handoff, and Filestore connectivity.
